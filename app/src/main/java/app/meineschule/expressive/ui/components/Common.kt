@@ -253,7 +253,7 @@ fun LazyListScope.groupedItems(count: Int, item: @Composable (Int) -> Unit) { it
             IconButton(onDismiss, Modifier.align(Alignment.TopEnd).padding(12.dp)) { Icon(Icons.Rounded.Close, "Schließen", tint = androidx.compose.ui.graphics.Color.White) }
             Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FilledTonalButton({ act(true) }, shapes = ButtonDefaults.shapes()) { Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Speichern") }
-                FilledTonalButton({ act(false) }, shapes = ButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("In App öffnen") }
+                FilledTonalButton({ act(false) }, shapes = ButtonDefaults.shapes()) { Icon(Icons.Rounded.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("In App öffnen") }
             }
         }
     }
