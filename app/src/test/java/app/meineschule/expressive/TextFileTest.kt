@@ -33,4 +33,10 @@ class TextFileTest {
         assertTrue(TextFile.assemble(bad) is TextFile.State.Broken)
     }
     @Test fun trimmedWhitespaceAroundStillParses() { assertNotNull(TextFile.parse("  \n" + TextFile.encode("a", byteArrayOf(1, 2, 3))[0] + " \n")) }
+    @Test fun refAndShadowNames() {
+        val m = TextFile.refMessage("abc123", 7, 12345, "Mein Bild.v2 (1).png"); val r = TextFile.parseRef(m)!!
+        assertEquals("abc123", r.id); assertEquals(7, r.total); assertEquals(12345, r.bytes); assertEquals("Mein Bild.v2 (1).png", r.name)
+        assertTrue(TextFile.isFileMessage(m)); assertNull(TextFile.parseRef("Hallo"))
+        val n = TextFile.shadowName("AB12-CD"); assertEquals("ab12-cd", TextFile.shadowMainId(n)); assertNull(TextFile.shadowMainId("Klasse 10c"))
+    }
 }

@@ -50,6 +50,7 @@ class PollWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         return try {
             if (c.api.school == null) c.api.school = c.prefs.school.value ?: c.auth.savedSchool
             if (c.api.school == null) return Result.success()
+            runCatching { c.repos.messenger.index() }   // markiert Hilfs-Chats für Text-Dateien als gelesen, bevor gezählt wird
             val unread = c.repos.school.state().unreadChatMessageCount
             if (unread > c.prefs.lastNotifiedUnread) Notifier.notifyUnread(applicationContext, unread)
             c.prefs.lastNotifiedUnread = unread

@@ -13,6 +13,8 @@ class Repos(private val api: ApiClient, private val portal: PortalClient) {
     private fun q(vararg p: Pair<String, String?>): String = p.filter { !it.second.isNullOrEmpty() }.joinToString("&") { "${it.first}=${Urls.seg(it.second!!)}" }.let { if (it.isEmpty()) "" else "?$it" }
     private fun seg(s: String) = Urls.seg(s)
 
+    /** Zusatz-Chats für Text-Dateien: Hauptchat-ID (klein) → IDs der Zusatz-Chats. Werden aus der Chatliste herausgefiltert. */
+    val shadowChats = java.util.concurrent.ConcurrentHashMap<String, MutableSet<String>>()
     val school = SchoolRepo(); val messenger = MessengerRepo(); val calendar = CalendarRepo(); val media = MediaRepo(); val hip = HipRepo()
     val protocols = ProtocolRepo(); val lost = LostRepo(); val absence = AbsenceRepo(); val care = CareRepo()
 
@@ -52,7 +54,30 @@ class Repos(private val api: ApiClient, private val portal: PortalClient) {
     }
 
     inner class MessengerRepo {
-        suspend fun index(search: String? = null, category: String? = null): List<Chat> = J.list(api.get(api.scoped("Messenger/Index${q("searchquery" to search, "category" to category)}"))).map { it.toChat() }
+        suspend fun rawIndex(search: String? = null, category: String? = null): List<Chat> = J.list(api.get(api.scoped("Messenger/Index${q("searchquery" to search, "category" to category)}"))).map { it.toChat() }
+        /** Chatliste ohne Zusatz-Chats für Text-Dateien (diese werden gemerkt und als gelesen markiert). */
+        suspend fun index(search: String? = null, category: String? = null): List<Chat> {
+            val out = ArrayList<Chat>()
+            for (c in rawIndex(search, category)) { val main = TextFile.shadowMainId(c.name)
+                if (main == null) { out += c; continue }
+                shadowChats.getOrPut(main) { java.util.concurrent.ConcurrentHashMap.newKeySet() } += c.id
+                if (c.unread > 0) runCatching { markRead(c.id, emptyList()) } }
+            return out
+        }
+        suspend fun refreshShadows() { index() }
+        /** Zusatz-Chat zum Hauptchat finden oder mit denselben Teilnehmenden anlegen. */
+        suspend fun ensureShadow(mainId: String): String {
+            val key = mainId.lowercase(); shadowChats[key]?.firstOrNull()?.let { return it }
+            refreshShadows(); shadowChats[key]?.firstOrNull()?.let { return it }
+            val me = meId?.lowercase()
+            val rec = info(mainId).arr("recipients", "members", "participants", "users").mapNotNull { x ->
+                val (k, t) = (x.raw as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.let(::parseRecord) ?: (x.str("key", "id", "userId").orEmpty() to x.str("text", "displayName", "name").orEmpty())
+                if (k.isBlank() || (me != null && k.lowercase().endsWith(me))) null else if (t.isBlank()) k else "$k=$t" }
+            require(rec.isNotEmpty()) { "Keine Teilnehmenden gefunden" }
+            val id = create(TextFile.shadowName(mainId), rec, reuse = false, authorsLimited = false) ?: error("Zusatz-Chat nicht erstellt")
+            shadowChats.getOrPut(key) { java.util.concurrent.ConcurrentHashMap.newKeySet() } += id
+            return id
+        }
         suspend fun categories(): List<IdName> = J.list(api.get(api.scoped("Messenger/Categories"))).map { it.toIdName() }
         /** [recipients] im Serverformat `key=Anzeigename` (wie die Original-App), z. B. `U:USER:{id}=Max Muster`. */
         suspend fun create(name: String?, recipients: List<String>, reuse: Boolean = true, authorsLimited: Boolean = false): String? {

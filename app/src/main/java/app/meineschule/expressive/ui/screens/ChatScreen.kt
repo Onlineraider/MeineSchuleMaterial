@@ -47,6 +47,7 @@ import app.meineschule.expressive.ui.components.*
 import app.meineschule.expressive.ui.theme.MsdShapes
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -59,7 +60,54 @@ private val PICKER_EMOJIS = "😀 😃 😄 😁 😆 😅 😂 🙂 😉 😊 �
 private fun tempId(): String { val a = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"; val r = java.security.SecureRandom(); return buildString { repeat(40) { append(a[r.nextInt(a.length)]) } } }
 
 /** Zustand/Logik eines Chats: Items → ItemsBefore → ItemsAfter, keine Duplikate, optimistisches Senden, Aktualisierung per Polling. */
-class ChatController(private val scope: CoroutineScope, private val repos: Repos, val chatId: String) {
+class ChatController(private val scope: CoroutineScope, private val repos: Repos, val chatId: String, private val cacheDir: java.io.File? = null) {
+    sealed interface RefState { data class Loading(val have: Int, val total: Int) : RefState; data class Done(val file: TextFile.Decoded) : RefState; data class Error(val msg: String) : RefState }
+    val refStates = mutableStateMapOf<String, RefState>()
+    var sendProgress by mutableStateOf<Pair<Int, Int>?>(null); private set
+    private fun cacheFile(id: String) = cacheDir?.let { java.io.File(it, "textfiles").apply { mkdirs() }.resolve(Urls.safeFileName(id)) }
+    /** Schon früher geladene Datei aus dem Cache holen (kein Netzwerk). */
+    fun restore(ref: TextFile.Ref) { if (refStates.containsKey(ref.id)) return
+        scope.launch(Dispatchers.IO) { cacheFile(ref.id)?.takeIf { it.exists() }?.let { f -> runCatching { refStates[ref.id] = RefState.Done(TextFile.Decoded(ref.name, f.readBytes())) } } } }
+    /** Dateiteile erst auf Tipp aus dem Zusatz-Chat laden und zusammensetzen. */
+    fun loadRef(ref: TextFile.Ref, onError: (String) -> Unit) {
+        if (refStates[ref.id] is RefState.Loading || refStates[ref.id] is RefState.Done) return
+        refStates[ref.id] = RefState.Loading(0, ref.total)
+        scope.launch(Dispatchers.IO) {
+            try {
+                var shadows = repos.shadowChats[chatId.lowercase()].orEmpty().toList()
+                if (shadows.isEmpty()) { repos.messenger.refreshShadows(); shadows = repos.shadowChats[chatId.lowercase()].orEmpty().toList() }
+                if (shadows.isEmpty()) throw IllegalStateException("Die Dateiteile wurden nicht gefunden.")
+                val found = HashMap<Int, TextFile.Part>()
+                for (sid in shadows) { var page = 1
+                    while (page <= 500 && found.size < ref.total) {
+                        val l = repos.messenger.items(sid, page, 10); if (l.isEmpty()) break
+                        l.forEach { m -> TextFile.parse(m.content)?.takeIf { it.id == ref.id }?.let { found[it.idx] = it } }
+                        refStates[ref.id] = RefState.Loading(found.size, ref.total); if (l.size < 10) break; page++ }
+                    if (found.size >= ref.total) break }
+                if (found.isEmpty()) throw IllegalStateException("Die Dateiteile wurden nicht gefunden.")
+                when (val st = TextFile.assemble(found.values.toList())) {
+                    is TextFile.State.Done -> { refStates[ref.id] = RefState.Done(st.file); cacheFile(ref.id)?.let { runCatching { it.writeBytes(st.file.data) } } }
+                    is TextFile.State.Missing -> throw IllegalStateException("Nur ${st.have} von ${st.total} Teilen gefunden.")
+                    TextFile.State.Broken -> throw IllegalStateException("Datei beschädigt (Prüfsumme stimmt nicht).")
+                }
+            } catch (e: Throwable) { refStates[ref.id] = RefState.Error(e.message ?: "Laden fehlgeschlagen"); onError(e.message ?: "Laden fehlgeschlagen") }
+        }
+    }
+    /** Datei als Text: Teile in den Zusatz-Chat, im Hauptchat nur ein Verweis (zur Sicherheit/Übersicht). Fällt auf den Hauptchat zurück, wenn kein Zusatz-Chat möglich ist. */
+    fun sendTextFile(name: String, bytes: ByteArray, parts: List<String>, onError: (String) -> Unit) {
+        val id = TextFile.parse(parts[0])!!.id; val ref = TextFile.refMessage(id, parts.size, bytes.size, name)
+        val local = UUID.randomUUID().toString(); store.addPending(local, ref, null); bump()
+        scope.launch {
+            try {
+                val shadow = try { repos.messenger.ensureShadow(chatId) } catch (e: Throwable) { onError("Zusatz-Chat nicht möglich (${e.asApi().userText}) – sende im selben Chat."); null }
+                sendProgress = 0 to parts.size
+                if (shadow == null) { store.remove(listOf("tmp:$local")); sendTexts(parts, onError); return@launch }
+                parts.forEachIndexed { i, p -> repos.messenger.send(shadow, p); sendProgress = (i + 1) to parts.size }
+                val sent = repos.messenger.send(chatId, ref); store.remove(listOf("tmp:$local")); store.merge(listOf(sent))
+                refStates[id] = RefState.Done(TextFile.Decoded(name, bytes))
+            } catch (e: Throwable) { store.fail(local); onError(e.asApi().userText) } finally { sendProgress = null; bump() }
+        }
+    }
     private val store = MessageStore()
     var version by mutableIntStateOf(0); private set
     var loading by mutableStateOf(true); private set
@@ -127,7 +175,7 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
     val app = LocalApp.current; val scope = rememberCoroutineScope(); val ctx = LocalContext.current; val cs = MaterialTheme.colorScheme; val clip = LocalClipboardManager.current
     val me = app.session.profile.collectAsState().value?.userId
     val chat = rememberLoader(chatId) { app.repos.messenger.chat(chatId) }
-    val ctl = remember(chatId) { ChatController(scope, app.repos, chatId).also { it.loadInitial() } }
+    val ctl = remember(chatId) { ChatController(scope, app.repos, chatId, ctx.cacheDir).also { it.loadInitial() } }
     val snack = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
     var input by remember { mutableStateOf("") }; var replyTo by remember { mutableStateOf<Message?>(null) }; var picked by remember { mutableStateOf(listOf<Triple<ByteArray, String, String>>()) }
@@ -235,7 +283,7 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
                     itemsIndexed(rows, key = { _, r -> when (r) { is Row.Day -> "d:${r.label}"; is Row.Msg -> "m:${r.m.id}" } }) { _, r ->
                         when (r) {
                             is Row.Day -> Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) { Text(r.label, Modifier.clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainerHigh).padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant) }
-                            is Row.Msg -> Bubble(r, chatId, query, onLong = { actionFor = r.m }, onRetry = { ctl.retry(r.m, ::toast) }, onReact = { e -> ctl.react(r.m, e, ::toast) }, onMore = { emojiFor = r.m }, tf = TextFile.parse(r.m.content)?.let { p -> textFiles[p.id]?.let { st -> Triple(p, st, r.m) } }, flash = flash == r.m.id, onQuote = { query = ""; jumpTo = r.m }, onFull = { fullText = r.m.content },
+                            is Row.Msg -> Bubble(r, chatId, query, onLong = { actionFor = r.m }, onRetry = { ctl.retry(r.m, ::toast) }, onReact = { e -> ctl.react(r.m, e, ::toast) }, onMore = { emojiFor = r.m }, ref = TextFile.parseRef(r.m.content), refState = TextFile.parseRef(r.m.content)?.let { ctl.refStates[it.id] }, sending = if (r.m.pending && !r.m.failed) ctl.sendProgress else null, onRef = { TextFile.parseRef(r.m.content)?.let { ctl.loadRef(it, ::toast) } }, onRestore = { TextFile.parseRef(r.m.content)?.let { ctl.restore(it) } }, tf = TextFile.parse(r.m.content)?.let { p -> textFiles[p.id]?.let { st -> Triple(p, st, r.m) } }, flash = flash == r.m.id, onQuote = { query = ""; jumpTo = r.m }, onFull = { fullText = r.m.content },
                                 onAuthor = { r.m.authorId?.let { id -> nav.navigate("person?u=${Urls.seg(id)}&n=${Urls.seg(r.m.authorName.orEmpty())}") } })
                         }
                     }
@@ -263,8 +311,8 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
         Column(Modifier.padding(16.dp).padding(bottom = 24.dp)) { Text("Reagieren", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(8.dp))
             FlowRowCompat { PICKER_EMOJIS.forEach { e -> Text(e, Modifier.clip(CircleShape).clickable { emojiFor = null; ctl.react(m, e, ::toast) }.padding(10.dp), style = MaterialTheme.typography.headlineSmall) } }
             if (m.myVote != null) TextButton({ emojiFor = null; ctl.react(m, null, ::toast) }) { Text("Meine Reaktion entfernen") } } } }
-    tfSend?.let { (bytes, name, parts) -> AlertDialog({ tfSend = null }, confirmButton = { TextButton({ ctl.sendTexts(parts, ::toast); tfSend = null }) { Text("Senden") } }, dismissButton = { TextButton({ tfSend = null }) { Text("Abbrechen") } },
-        title = { Text("Datei als Text senden?") }, text = { Text("„${Urls.safeFileName(name)}“ (${bytes.size / 1024 + 1} KB) wird in ${parts.size} Textnachricht${if (parts.size == 1) "" else "en"} aufgeteilt. Das ist experimentell: Empfänger sehen unleserlichen Text, wenn ihre App die Nachrichten nicht erkennt, und der Server könnte Zeichen verändern (dann meldet die Empfangs-App „beschädigt“).") }) }
+    tfSend?.let { (bytes, name, parts) -> AlertDialog({ tfSend = null }, confirmButton = { TextButton({ ctl.sendTextFile(name, bytes, parts, ::toast); tfSend = null }) { Text("Senden") } }, dismissButton = { TextButton({ tfSend = null }) { Text("Abbrechen") } },
+        title = { Text("Datei als Text senden?") }, text = { Text("„${Urls.safeFileName(name)}“ (${bytes.size / 1024 + 1} KB) wird in ${parts.size} Teil${if (parts.size == 1) "" else "e"} zerlegt und über einen Hilfs-Chat mit denselben Teilnehmenden übertragen. In diesem Chat erscheint nur ein Verweis; andere müssen die Datei bewusst laden. Experimentell: Nutzer der Original-App sehen den Hilfs-Chat und unleserlichen Text.") }) }
     deleteFor?.let { m -> ConfirmDialog("Nachricht löschen?", "Die Nachricht wird gelöscht, soweit du dazu berechtigt bist.", "Löschen", { ctl.delete(listOf(m.id), ::toast) }, { deleteFor = null }, destructive = true) }
     fullText?.let { t -> val chunks = remember(t) { t.chunked(1500) }
         ModalBottomSheet({ fullText = null }) { androidx.compose.foundation.text.selection.SelectionContainer { LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp)) { items(chunks.size) { Text(chunks[it], style = MaterialTheme.typography.bodyLarge) } } } } }
@@ -304,6 +352,27 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
                         onClick = { onDismiss(); nav.navigate("person?k=${Urls.seg(r.key)}&n=${Urls.seg(n)}") })
                 }
             }
+        }
+    }
+}
+
+/** Verweis auf eine als Text übertragene Datei: Laden erst auf Tipp, dann Speichern/Öffnen. */
+@Composable private fun RefCard(ref: TextFile.Ref, st: ChatController.RefState?, sending: Pair<Int, Int>?, own: Boolean, cs: ColorScheme, onLoad: () -> Unit, onRestore: () -> Unit) {
+    val ctx = LocalContext.current; val fg = if (own) cs.onPrimaryContainer else cs.onSurface
+    LaunchedEffect(ref.id) { onRestore() }
+    Column(Modifier.padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Rounded.AttachFile, null, Modifier.size(20.dp), tint = fg)
+            Column { Text(ref.name, style = MaterialTheme.typography.titleSmall, color = fg, maxLines = 2); Text("${ref.bytes / 1024 + 1} KB · ${ref.total} Teile", style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = .8f)) }
+        }
+        when {
+            sending != null -> { LinearProgressIndicator(progress = { sending.first / sending.second.toFloat() }, Modifier.fillMaxWidth()); Text("Wird übertragen: ${sending.first} von ${sending.second} Teilen", style = MaterialTheme.typography.bodySmall, color = fg) }
+            st is ChatController.RefState.Done -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton({ try { Toast.makeText(ctx, Files.save(ctx, st.file.data, st.file.name), Toast.LENGTH_SHORT).show() } catch (_: Throwable) { Toast.makeText(ctx, "Speichern fehlgeschlagen", Toast.LENGTH_SHORT).show() } }, shapes = ButtonDefaults.shapes()) { Text("Speichern") }
+                OutlinedButton({ runCatching { Files.open(ctx, st.file.data, st.file.name) } }, shapes = ButtonDefaults.shapes()) { Text("Öffnen") } }
+            st is ChatController.RefState.Loading -> { LinearProgressIndicator(progress = { if (st.total == 0) 0f else st.have / st.total.toFloat() }, Modifier.fillMaxWidth()); Text("Lädt: ${st.have} von ${st.total} Teilen", style = MaterialTheme.typography.bodySmall, color = fg) }
+            else -> { if (st is ChatController.RefState.Error) Text(st.msg, style = MaterialTheme.typography.bodySmall, color = cs.error)
+                FilledTonalButton(onLoad, shapes = ButtonDefaults.shapes()) { Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(if (st is ChatController.RefState.Error) "Erneut laden" else "Datei laden") } }
         }
     }
 }
@@ -348,7 +417,7 @@ private fun linkify(text: String, hl: String, linkColor: Color, hlColor: Color) 
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable private fun Bubble(r: Row.Msg, chatId: String, query: String, onLong: () -> Unit, onRetry: () -> Unit, onReact: (String?) -> Unit, onMore: () -> Unit, onAuthor: () -> Unit, flash: Boolean = false, onQuote: () -> Unit = {}, onFull: () -> Unit = {}, tf: Triple<TextFile.Part, TextFile.State, Message>? = null) {
+@Composable private fun Bubble(r: Row.Msg, chatId: String, query: String, onLong: () -> Unit, onRetry: () -> Unit, onReact: (String?) -> Unit, onMore: () -> Unit, onAuthor: () -> Unit, flash: Boolean = false, onQuote: () -> Unit = {}, onFull: () -> Unit = {}, tf: Triple<TextFile.Part, TextFile.State, Message>? = null, ref: TextFile.Ref? = null, refState: ChatController.RefState? = null, sending: Pair<Int, Int>? = null, onRef: () -> Unit = {}, onRestore: () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme; val m = r.m; val own = m.own == true; val ctx = LocalContext.current; val app = LocalApp.current; val scope = rememberCoroutineScope()
     var viewer by remember { mutableStateOf(false) }
     fun open() { val id = m.attachmentId ?: return; scope.launch { runCatching { Files.open(ctx, app.api.bytes(app.repos.messenger.downloadUrl(chatId, id)), m.attachmentName ?: "Anhang") } } }
@@ -364,7 +433,8 @@ private fun linkify(text: String, hl: String, linkColor: Color, hlColor: Color) 
                     else AssistChip(onClick = { open() }, label = { Text(m.attachmentName ?: "Anhang", maxLines = 1) }, leadingIcon = { Icon(Icons.Rounded.AttachFile, null, Modifier.size(18.dp)) })
                     if (m.attachmentIsImage && viewer) ImageZoomDialog(app.repos.messenger.downloadUrl(chatId, m.attachmentId!!), m.attachmentName ?: "Bild") { viewer = false }
                 } else if (m.pending && m.attachmentName != null) AssistChip(onClick = {}, label = { Text(m.attachmentName, maxLines = 1) }, leadingIcon = { Icon(Icons.Rounded.AttachFile, null, Modifier.size(18.dp)) })
-                if (tf != null) TextFileCard(tf.first, tf.second, own, cs)
+                if (ref != null) RefCard(ref, refState, sending, own, cs, onRef, onRestore)
+                else if (tf != null) TextFileCard(tf.first, tf.second, own, cs)
                 else if (m.content.isNotBlank()) {
                     val long = m.content.length > BUBBLE_MAX; val txt = linkify(if (long) m.content.take(BUBBLE_MAX).trimEnd() + "…" else m.content, query.trim(), cs.primary, cs.tertiaryContainer)
                     val uri = androidx.compose.ui.platform.LocalUriHandler.current

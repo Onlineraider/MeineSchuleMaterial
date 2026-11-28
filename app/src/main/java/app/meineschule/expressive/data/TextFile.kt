@@ -16,7 +16,7 @@ object TextFile {
     const val START = "⟦MSDF:"; const val HEAD_END = '⟧'; const val END = "⟦/MSDF⟧"
     const val PART_CODEPOINTS = 1500
     const val MAX_BYTES = 20 * 1024 * 1024   // Speicher-Schutz
-    const val MAX_MESSAGES = 200   // Obergrenze je Datei, damit ein Versehen den Chat nicht flutet
+    const val MAX_MESSAGES = 5000   // Obergrenze je Datei (Teile liegen in einem Zusatz-Chat, nicht im Hauptchat)
 
     data class Part(val id: String, val idx: Int, val total: Int, val payload: String)
     data class Decoded(val name: String, val data: ByteArray)
@@ -25,7 +25,22 @@ object TextFile {
     private fun toCp(v: Int) = if (v < 0xD800) v else v + 0x800
     private fun fromCp(cp: Int): Int = when { cp < 0xD800 -> cp; cp >= 0xE000 && cp - 0x800 < (1 shl 20) -> cp - 0x800; else -> -1 }
 
-    fun isFileMessage(content: String?) = content != null && content.trimStart().startsWith(START)
+    fun isFileMessage(content: String?) = content != null && (content.trimStart().startsWith(START) || content.contains(REF_START))
+
+    // ---- Zusatz-Chat („Schatten-Chat“) je Hauptchat: trägt die Dateiteile; der Name verrät dem Client, zu welchem Chat er gehört ----
+    const val SHADOW_PREFIX = "\u27E6MSDF-CH:"; const val REF_START = "\u27E6MSDF-REF:"
+    fun shadowName(mainId: String) = SHADOW_PREFIX + mainId.lowercase() + HEAD_END
+    fun shadowMainId(name: String?): String? = name?.trim()?.takeIf { it.startsWith(SHADOW_PREFIX) && it.endsWith(HEAD_END) }?.removePrefix(SHADOW_PREFIX)?.removeSuffix(HEAD_END.toString())?.lowercase()?.takeIf { it.isNotBlank() }
+
+    /** Verweis im Hauptchat: lesbarer Text für andere Apps + Marker für diese App. Die Dateiteile selbst werden erst auf Tipp geladen. */
+    data class Ref(val id: String, val total: Int, val bytes: Int, val name: String)
+    fun refMessage(id: String, total: Int, bytes: Int, name: String) = "\uD83D\uDCE6 $name (${bytes / 1024 + 1} KB) – Datei als Text\n$REF_START$id.$total.$bytes.${java.net.URLEncoder.encode(name, "UTF-8")}$HEAD_END"
+    fun parseRef(content: String?): Ref? {
+        val c = content ?: return null; val s = c.indexOf(REF_START); if (s < 0) return null
+        val e = c.indexOf(HEAD_END, s); if (e < 0) return null
+        val h = c.substring(s + REF_START.length, e).split('.', limit = 4); if (h.size != 4) return null
+        return Ref(h[0], h[1].toIntOrNull() ?: return null, h[2].toIntOrNull() ?: return null, runCatching { java.net.URLDecoder.decode(h[3], "UTF-8") }.getOrDefault(h[3]))
+    }
 
     fun parse(content: String): Part? {
         val t = content.trim(); if (!t.startsWith(START) || !t.endsWith(END)) return null
