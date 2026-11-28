@@ -52,6 +52,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 val REACTION_EMOJIS = listOf("👍", "😂", "❤️", "🙏", "👎", "😢", "😠")
@@ -110,6 +111,11 @@ class ChatController(private val scope: CoroutineScope, private val repos: Repos
         }
     }
     /** Datei als Text: Teile in den Zusatz-Chat, im Hauptchat nur ein Verweis (zur Sicherheit/Übersicht). Fällt auf den Hauptchat zurück, wenn kein Zusatz-Chat möglich ist. */
+    private suspend fun <T> sendWithRetry(block: suspend () -> T): T {
+        var wait = 1500L; var last: Throwable? = null
+        repeat(4) { try { return block() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { last = e; if (it < 3) { kotlinx.coroutines.delay(wait); wait *= 2 } } }
+        throw last!!
+    }
     fun sendTextFile(name: String, bytes: ByteArray, parts: List<String>, onError: (String) -> Unit) {
         val id = TextFile.parse(parts[0])!!.id; val ref = TextFile.refMessage(id, parts.size, bytes.size, name)
         val local = UUID.randomUUID().toString(); store.addPending(local, ref, null); bump()
@@ -118,7 +124,7 @@ class ChatController(private val scope: CoroutineScope, private val repos: Repos
                 val shadow = try { repos.messenger.ensureShadow(chatId) } catch (e: Throwable) { onError("Zusatz-Chat nicht möglich (${e.asApi().userText}) – sende im selben Chat."); null }
                 sendProgress = 0 to parts.size
                 if (shadow == null) { store.remove(listOf("tmp:$local")); sendTexts(parts, onError); return@launch }
-                parts.forEachIndexed { i, p -> repos.messenger.send(shadow, p); sendProgress = (i + 1) to parts.size }
+                parts.forEachIndexed { i, p -> sendWithRetry { repos.messenger.send(shadow, p) }; sendProgress = (i + 1) to parts.size }
                 val sent = repos.messenger.send(chatId, ref); store.remove(listOf("tmp:$local")); store.merge(listOf(sent))
                 refStates[id] = RefState.Done(TextFile.Decoded(name, bytes))
             } catch (e: Throwable) { store.fail(local); onError(e.asApi().userText) } finally { sendProgress = null; bump() }
@@ -214,10 +220,16 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
     var tfSend by remember { mutableStateOf<Triple<ByteArray, String, List<String>>?>(null) }
     val pickText = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val (bytes, _, name) = Files.read(ctx, uri)
-        if (bytes.size > app.prefs.textMaxMb.value * 1024L * 1024L) { toast("Datei zu groß (Einstellung: höchstens ${app.prefs.textMaxMb.value} MB)."); return@rememberLauncherForActivityResult }
-        val parts = TextFile.encode(Urls.safeFileName(name), bytes, app.prefs.textPartCp.value)
-        if (parts.size > TextFile.MAX_MESSAGES) toast("Das wären ${parts.size} Nachrichten – erlaubt sind höchstens ${TextFile.MAX_MESSAGES}.") else tfSend = Triple(bytes, name, parts)
+        scope.launch {
+            try {
+                val (bytes, _, name) = withContext(Dispatchers.IO) { Files.read(ctx, uri) }
+                if (bytes.size > app.prefs.textMaxMb.value * 1024L * 1024L) { toast("Datei zu groß (Einstellung: höchstens ${app.prefs.textMaxMb.value} MB)."); return@launch }
+                val safe = Urls.safeFileName(name); val est = TextFile.estimateParts(bytes.size, safe.toByteArray().size.coerceAtMost(200), app.prefs.textPartCp.value)
+                if (est > TextFile.MAX_MESSAGES) { toast("Das wären etwa $est Nachrichten – erlaubt sind höchstens ${TextFile.MAX_MESSAGES}. Erhöhe die Zeichen pro Nachricht in den Einstellungen."); return@launch }
+                val parts = withContext(Dispatchers.Default) { TextFile.encode(safe, bytes, app.prefs.textPartCp.value) }
+                tfSend = Triple(bytes, name, parts)
+            } catch (e: Throwable) { toast(if (e is OutOfMemoryError) "Zu wenig Arbeitsspeicher für diese Datei – nimm eine kleinere." else "Datei konnte nicht gelesen werden.") }
+        }
     }
     // Als Text gesendete Dateien: Teile je Kennung einsammeln und zusammensetzen
     val textFiles = remember(ctl.version) { ctl.messages.mapNotNull { m -> TextFile.parse(m.content)?.let { m.id to it } }.groupBy({ it.second.id }, { it.second }).mapValues { (_, l) -> TextFile.assemble(l) } }

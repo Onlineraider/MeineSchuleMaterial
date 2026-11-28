@@ -100,7 +100,9 @@ fun SettingsScreen(onBack: () -> Unit, nav: androidx.navigation.NavHostControlle
                     StepSlider("Maximale Dateigröße", listOf(1, 2, 5, 10, 20, 50, 100), mb, { "$it MB" }) { app.prefs.setTextMaxMb(it) }
                     StepSlider("Zeichen pro Nachricht", listOf(500, 1500, 5000, 20000, 50000, 100000, 200000, 500000, 1000000, 3000000), cp, { if (it >= 1000) "%,d".format(java.util.Locale.GERMANY, it) else "$it" }) { app.prefs.setTextPartCp(it) }
                     Text("≈ ${cp * 5 / 2 / 1024} KB Datei je Nachricht · höchstens ${TextFile.MAX_MESSAGES} Nachrichten je Datei.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
-                    ActionRow("Übertragung testen", "Zeichentest und maximale Nachrichtenlänge ermitteln. Aktuell: $cp Zeichen pro Nachricht.", Icons.Rounded.Science) { nav.navigate("texttest") } } }
+                    ActionRow("Übertragung testen", "Zeichentest und maximale Nachrichtenlänge ermitteln. Aktuell: $cp Zeichen pro Nachricht.", Icons.Rounded.Science) { nav.navigate("texttest") }
+                    val crash = remember { runCatching { java.io.File(ctx.filesDir, "last_crash.txt").takeIf { it.exists() }?.readText() }.getOrNull() }
+                    if (crash != null) ActionRow("Letzten Absturz teilen", crash.lineSequence().firstOrNull() ?: "", Icons.Rounded.Info) { ctx.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, crash), "Absturzbericht")) } } }
             item { SectionTitle("Sprache") }
             item {
                 val langs = (app.session.school.collectAsState().value?.languages).orEmpty(); val cur by app.prefs.language.collectAsState(); var open by remember { mutableStateOf(false) }

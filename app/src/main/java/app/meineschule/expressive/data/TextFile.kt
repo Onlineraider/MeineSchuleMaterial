@@ -56,21 +56,24 @@ object TextFile {
         val body = ByteArrayOutputStream().apply { write(ByteBuffer.allocate(4).putInt(data.size).array()); write(nb.size); write(nb); write(data) }.toByteArray()
         val crc = CRC32().apply { update(body) }.value.toInt()
         val all = body + ByteBuffer.allocate(4).putInt(crc).array()
-        val cps = ArrayList<Int>(all.size * 8 / 20 + 2); var buf = 0L; var bits = 0
-        for (b in all) { buf = (buf shl 8) or (b.toLong() and 0xFF); bits += 8; while (bits >= 20) { cps += toCp(((buf shr (bits - 20)) and 0xFFFFF).toInt()); bits -= 20; buf = buf and ((1L shl bits) - 1) } }
-        if (bits > 0) cps += toCp(((buf shl (20 - bits)) and 0xFFFFF).toInt())
+        val cps = IntArray((all.size * 8 + 19) / 20); var n = 0; var buf = 0L; var bits = 0
+        for (b in all) { buf = (buf shl 8) or (b.toLong() and 0xFF); bits += 8; while (bits >= 20) { cps[n++] = toCp(((buf shr (bits - 20)) and 0xFFFFF).toInt()); bits -= 20; buf = buf and ((1L shl bits) - 1) } }
+        if (bits > 0) cps[n++] = toCp(((buf shl (20 - bits)) and 0xFFFFF).toInt())
         val id = fixedId ?: (1..6).map { "abcdefghijklmnopqrstuvwxyz0123456789".random() }.joinToString("")
-        val chunks = cps.chunked(partCp.coerceAtLeast(1))
-        return chunks.mapIndexed { i, c -> START + id + "." + (i + 1) + "." + chunks.size + HEAD_END + String(c.toIntArray(), 0, c.size) + END }
+        val size = partCp.coerceAtLeast(1); val total = (n + size - 1) / size
+        return (0 until total).map { i -> val from = i * size; val len = minOf(size, n - from); START + id + "." + (i + 1) + "." + total + HEAD_END + String(cps, from, len) + END }
     }
+    /** Anzahl Nachrichten, ohne zu codieren (für die Vorab-Prüfung). */
+    fun estimateParts(dataBytes: Int, nameBytes: Int, partCp: Int): Int { val cp = ((9L + nameBytes + dataBytes) * 8 + 19) / 20; val s = partCp.coerceAtLeast(1); return ((cp + s - 1) / s).toInt().coerceAtLeast(1) }
     /** Zufällige Nutzdaten aus dem gesamten Codierungsraum (für den Übertragungstest). */
     fun randomPayload(n: Int, rnd: java.util.Random = java.util.Random()): String { val a = IntArray(n) { toCp(rnd.nextInt(1 shl 20)) }; return String(a, 0, n) }
 
     /** Setzt alle Teile mit gleicher Kennung zusammen. */
-    fun assemble(parts: List<Part>): State {
+    fun assemble(parts: List<Part>): State = try { assembleUnsafe(parts) } catch (_: OutOfMemoryError) { State.Broken }
+    private fun assembleUnsafe(parts: List<Part>): State {
         val total = parts.first().total; val byIdx = parts.associateBy { it.idx }
         if (byIdx.size < total) return State.Missing(byIdx.size, total)
-        val bytes = ByteArrayOutputStream(); var buf = 0L; var bits = 0
+        val bytes = ByteArrayOutputStream(parts.sumOf { it.payload.length } * 20 / 16 / 2 + 16); var buf = 0L; var bits = 0
         for (i in 1..total) { val p = byIdx[i] ?: return State.Broken; var k = 0
             while (k < p.payload.length) { val cp = p.payload.codePointAt(k); k += Character.charCount(cp); val v = fromCp(cp); if (v < 0) return State.Broken
                 buf = (buf shl 20) or v.toLong(); bits += 20; while (bits >= 8) { bytes.write(((buf shr (bits - 8)) and 0xFF).toInt()); bits -= 8; buf = buf and ((1L shl bits) - 1) } } }

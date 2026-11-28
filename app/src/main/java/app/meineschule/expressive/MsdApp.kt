@@ -12,6 +12,11 @@ class MsdApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        val old = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching { java.io.File(filesDir, "last_crash.txt").writeText("${java.util.Date()}\nThread: ${t.name}\nFreier Heap: ${Runtime.getRuntime().let { (it.maxMemory() - (it.totalMemory() - it.freeMemory())) / 1048576 }} MB\n\n" + android.util.Log.getStackTraceString(e)) }
+            old?.uncaughtException(t, e)
+        }
         container = AppContainer(this)
         app.meineschule.expressive.work.Notifier.ensureChannel(this)
     }
