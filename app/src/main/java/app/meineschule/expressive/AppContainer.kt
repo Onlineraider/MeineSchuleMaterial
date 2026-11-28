@@ -81,6 +81,9 @@ class Prefs(ctx: Context) {
     val appId: String = sp.getString("appId", null) ?: "MSDAPP:${java.util.UUID.randomUUID()}".also { sp.edit().putString("appId", it).apply() }
     fun clear() { val id = appId; sp.edit().clear().putString("appId", id).apply(); school.value = null }
     /** Erinnerungen an anstehende Tests inkl. Nachholbedarf (lokal, WorkManager). */
+    /** Experimentell: Dateien als Text senden (Empfang ist immer aktiv). */
+    val textFiles = MutableStateFlow(sp.getBoolean("textFiles", false))
+    fun setTextFiles(v: Boolean) { textFiles.value = v; sp.edit().putBoolean("textFiles", v).apply() }
     val testReminders = MutableStateFlow(sp.getBoolean("testReminders", false))
     fun setTestReminders(v: Boolean) { testReminders.value = v; sp.edit().putBoolean("testReminders", v).apply() }
     val testLead = MutableStateFlow(sp.getInt("testLead", 2))

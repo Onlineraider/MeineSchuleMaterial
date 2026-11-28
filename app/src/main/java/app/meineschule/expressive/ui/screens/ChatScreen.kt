@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material.icons.rounded.*
+import android.widget.Toast
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -99,6 +100,12 @@ class ChatController(private val scope: CoroutineScope, private val repos: Repos
             }
         }
     }
+    /** Mehrere reine Textnachrichten nacheinander senden (z. B. Teile einer als Text codierten Datei). */
+    fun sendTexts(texts: List<String>, onError: (String) -> Unit) {
+        val locals = texts.map { t -> UUID.randomUUID().toString().also { l -> store.addPending(l, t, null) } }
+        bump()
+        scope.launch { for ((i, t) in texts.withIndex()) { try { val sent = repos.messenger.send(chatId, t, null, null); store.remove(listOf("tmp:${locals[i]}")); store.merge(listOf(sent)); bump() } catch (e: Throwable) { store.fail(locals[i]); onError(e.asApi().userText); bump(); break } } }
+    }
     fun retry(m: Message, onError: (String) -> Unit) { store.remove(listOf(m.id)); send(m.content, emptyList(), null, onError) }
     fun delete(ids: List<String>, onError: (String) -> Unit) = scope.launch { try { repos.messenger.delete(chatId, ids); store.remove(ids); bump() } catch (e: Throwable) { onError(e.asApi().userText) } }
     fun react(m: Message, emoji: String?, onError: (String) -> Unit) = scope.launch {
@@ -139,6 +146,15 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
         if (err != null) toast(err) else picked = picked + Triple(bytes, mime!!, name)
     }
 
+    val textFilesOn by app.prefs.textFiles.collectAsState()
+    var tfSend by remember { mutableStateOf<Triple<ByteArray, String, List<String>>?>(null) }
+    val pickText = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val (bytes, _, name) = Files.read(ctx, uri)
+        if (bytes.size > TextFile.MAX_BYTES) toast("Für Text-Dateien sind höchstens ${TextFile.MAX_BYTES / 1024} KB erlaubt.") else tfSend = Triple(bytes, name, TextFile.encode(Urls.safeFileName(name), bytes))
+    }
+    // Als Text gesendete Dateien: Teile je Kennung einsammeln und zusammensetzen
+    val textFiles = remember(ctl.version) { ctl.messages.mapNotNull { m -> TextFile.parse(m.content)?.let { m.id to it } }.groupBy({ it.second.id }, { it.second }).mapValues { (_, l) -> TextFile.assemble(l) } }
     val rows = remember(ctl.version, query) {
         val q = query.trim().lowercase()
         val own = { m: Message -> m.own ?: (me != null && m.authorId == me) }
@@ -193,12 +209,13 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
         bottomBar = {
             if (c?.canPost != false) Column(Modifier.background(cs.surface).navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
                 replyTo?.let { r -> Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(RoundedCornerShape(16.dp)).background(cs.secondaryContainer).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.AutoMirrored.Rounded.Reply, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Antwort an ${r.authorName ?: "Nachricht"}: ${r.content.take(160).ifBlank { r.attachmentName.orEmpty() }}", Modifier.weight(1f), maxLines = 1, style = MaterialTheme.typography.bodyMedium); IconButton(onClick = { replyTo = null }) { Icon(Icons.Rounded.Close, "Antwort verwerfen") } } }
+                    Icon(Icons.AutoMirrored.Rounded.Reply, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Antwort an ${r.authorName ?: "Nachricht"}: ${(if (TextFile.isFileMessage(r.content)) "Datei als Text" else r.content.take(160)).ifBlank { r.attachmentName.orEmpty() }}", Modifier.weight(1f), maxLines = 1, style = MaterialTheme.typography.bodyMedium); IconButton(onClick = { replyTo = null }) { Icon(Icons.Rounded.Close, "Antwort verwerfen") } } }
                 if (picked.isNotEmpty()) Row(Modifier.padding(bottom = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { picked.forEach { p -> InputChip(true, { picked = picked - p }, { Text(Urls.safeFileName(p.third), maxLines = 1) }, leadingIcon = { Icon(Icons.Rounded.AttachFile, null, Modifier.size(18.dp)) }, trailingIcon = { Icon(Icons.Rounded.Close, "Entfernen", Modifier.size(18.dp)) }) } }
                 if (emojiPanel) Row(Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainerHigh).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp)) { PICKER_EMOJIS.forEach { e -> Text(e, Modifier.clickable { input += e }.padding(6.dp), style = MaterialTheme.typography.titleLarge) } }
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     IconButton(onClick = { emojiPanel = !emojiPanel }, Modifier.size(48.dp)) { Icon(Icons.Rounded.SentimentSatisfied, "Emoji wählen") }
                     IconButton(onClick = { pick.launch("*/*") }, Modifier.size(48.dp)) { Icon(Icons.Rounded.AttachFile, "Anhang hinzufügen") }
+                    if (textFilesOn) IconButton(onClick = { pickText.launch("*/*") }, Modifier.size(48.dp)) { Icon(Icons.Rounded.Science, "Datei als Text senden (experimentell)") }
                     TextField(input, { input = it.take(MAX_LEN) }, Modifier.weight(1f), placeholder = { Text("Nachricht schreiben …") }, maxLines = 5, shape = RoundedCornerShape(26.dp),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                         colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, unfocusedContainerColor = cs.surfaceContainerHigh, focusedContainerColor = cs.surfaceContainerHigh))
@@ -216,7 +233,7 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
                     itemsIndexed(rows, key = { _, r -> when (r) { is Row.Day -> "d:${r.label}"; is Row.Msg -> "m:${r.m.id}" } }) { _, r ->
                         when (r) {
                             is Row.Day -> Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) { Text(r.label, Modifier.clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainerHigh).padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant) }
-                            is Row.Msg -> Bubble(r, chatId, query, onLong = { actionFor = r.m }, onRetry = { ctl.retry(r.m, ::toast) }, onReact = { e -> ctl.react(r.m, e, ::toast) }, onMore = { emojiFor = r.m }, flash = flash == r.m.id, onQuote = { query = ""; jumpTo = r.m }, onFull = { fullText = r.m.content },
+                            is Row.Msg -> Bubble(r, chatId, query, onLong = { actionFor = r.m }, onRetry = { ctl.retry(r.m, ::toast) }, onReact = { e -> ctl.react(r.m, e, ::toast) }, onMore = { emojiFor = r.m }, tf = TextFile.parse(r.m.content)?.let { p -> textFiles[p.id]?.let { st -> Triple(p, st, r.m) } }, flash = flash == r.m.id, onQuote = { query = ""; jumpTo = r.m }, onFull = { fullText = r.m.content },
                                 onAuthor = { r.m.authorId?.let { id -> nav.navigate("person?u=${Urls.seg(id)}&n=${Urls.seg(r.m.authorName.orEmpty())}") } })
                         }
                     }
@@ -244,6 +261,8 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
         Column(Modifier.padding(16.dp).padding(bottom = 24.dp)) { Text("Reagieren", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(8.dp))
             FlowRowCompat { PICKER_EMOJIS.forEach { e -> Text(e, Modifier.clip(CircleShape).clickable { emojiFor = null; ctl.react(m, e, ::toast) }.padding(10.dp), style = MaterialTheme.typography.headlineSmall) } }
             if (m.myVote != null) TextButton({ emojiFor = null; ctl.react(m, null, ::toast) }) { Text("Meine Reaktion entfernen") } } } }
+    tfSend?.let { (bytes, name, parts) -> AlertDialog({ tfSend = null }, confirmButton = { TextButton({ ctl.sendTexts(parts, ::toast); tfSend = null }) { Text("Senden") } }, dismissButton = { TextButton({ tfSend = null }) { Text("Abbrechen") } },
+        title = { Text("Datei als Text senden?") }, text = { Text("„${Urls.safeFileName(name)}“ (${bytes.size / 1024 + 1} KB) wird in ${parts.size} Textnachricht${if (parts.size == 1) "" else "en"} aufgeteilt. Das ist experimentell: Empfänger sehen unleserlichen Text, wenn ihre App die Nachrichten nicht erkennt, und der Server könnte Zeichen verändern (dann meldet die Empfangs-App „beschädigt“).") }) }
     deleteFor?.let { m -> ConfirmDialog("Nachricht löschen?", "Die Nachricht wird gelöscht, soweit du dazu berechtigt bist.", "Löschen", { ctl.delete(listOf(m.id), ::toast) }, { deleteFor = null }, destructive = true) }
     fullText?.let { t -> val chunks = remember(t) { t.chunked(1500) }
         ModalBottomSheet({ fullText = null }) { androidx.compose.foundation.text.selection.SelectionContainer { LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp)) { items(chunks.size) { Text(chunks[it], style = MaterialTheme.typography.bodyLarge) } } } } }
@@ -287,6 +306,28 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
     }
 }
 
+/** Karte statt Zeichensalat: Teil x/n; beim letzten Teil mit Speichern/Öffnen, sobald alle Teile geladen und die Prüfsumme stimmt. */
+@Composable private fun TextFileCard(p: TextFile.Part, st: TextFile.State, own: Boolean, cs: ColorScheme) {
+    val ctx = LocalContext.current; val fg = if (own) cs.onPrimaryContainer else cs.onSurface
+    Column(Modifier.padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Rounded.Science, null, Modifier.size(18.dp), tint = fg)
+            Text(if (st is TextFile.State.Done && p.idx == p.total) st.file.name else "Datei als Text · Teil ${p.idx} von ${p.total}", style = MaterialTheme.typography.titleSmall, color = fg)
+        }
+        when (st) {
+            is TextFile.State.Done -> if (p.idx == p.total) {
+                Text("${st.file.data.size / 1024 + 1} KB · Prüfsumme stimmt", style = MaterialTheme.typography.bodySmall, color = fg)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton({ try { Toast.makeText(ctx, Files.save(ctx, st.file.data, st.file.name), Toast.LENGTH_SHORT).show() } catch (_: Throwable) { Toast.makeText(ctx, "Speichern fehlgeschlagen", Toast.LENGTH_SHORT).show() } }, shapes = ButtonDefaults.shapes()) { Text("Speichern") }
+                    OutlinedButton({ runCatching { Files.open(ctx, st.file.data, st.file.name) } }, shapes = ButtonDefaults.shapes()) { Text("Öffnen") }
+                }
+            }
+            is TextFile.State.Missing -> if (p.idx == p.total) Text("Unvollständig: ${st.have} von ${st.total} Teilen geladen – scrolle nach oben, um ältere Nachrichten zu laden.", style = MaterialTheme.typography.bodySmall, color = fg)
+            TextFile.State.Broken -> if (p.idx == p.total) Text("Beschädigt: Die Prüfsumme stimmt nicht (der Server oder ein Teil hat Zeichen verändert).", style = MaterialTheme.typography.bodySmall, color = cs.error)
+        }
+    }
+}
+
 private const val MAX_LEN = 4000
 private const val BUBBLE_MAX = 1200
 
@@ -305,7 +346,7 @@ private fun linkify(text: String, hl: String, linkColor: Color, hlColor: Color) 
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable private fun Bubble(r: Row.Msg, chatId: String, query: String, onLong: () -> Unit, onRetry: () -> Unit, onReact: (String?) -> Unit, onMore: () -> Unit, onAuthor: () -> Unit, flash: Boolean = false, onQuote: () -> Unit = {}, onFull: () -> Unit = {}) {
+@Composable private fun Bubble(r: Row.Msg, chatId: String, query: String, onLong: () -> Unit, onRetry: () -> Unit, onReact: (String?) -> Unit, onMore: () -> Unit, onAuthor: () -> Unit, flash: Boolean = false, onQuote: () -> Unit = {}, onFull: () -> Unit = {}, tf: Triple<TextFile.Part, TextFile.State, Message>? = null) {
     val cs = MaterialTheme.colorScheme; val m = r.m; val own = m.own == true; val ctx = LocalContext.current; val app = LocalApp.current; val scope = rememberCoroutineScope()
     var viewer by remember { mutableStateOf(false) }
     fun open() { val id = m.attachmentId ?: return; scope.launch { runCatching { Files.open(ctx, app.api.bytes(app.repos.messenger.downloadUrl(chatId, id)), m.attachmentName ?: "Anhang") } } }
@@ -315,13 +356,14 @@ private fun linkify(text: String, hl: String, linkColor: Color, hlColor: Color) 
             Column(Modifier.clip(if (own) MsdShapes.BubbleOut else MsdShapes.BubbleIn).background(animateColorAsState(if (flash) cs.primary.copy(alpha = .55f).compositeOver(if (own) cs.primaryContainer else cs.surfaceContainerHigh) else if (own) cs.primaryContainer else cs.surfaceContainerHigh, label = "flash").value)
                 .then(if (flash) Modifier.border(2.dp, cs.primary, if (own) MsdShapes.BubbleOut else MsdShapes.BubbleIn) else Modifier).combinedClickable(onClick = { if (m.failed) onRetry() }, onLongClick = onLong).padding(horizontal = 14.dp, vertical = 8.dp)) {
                 if (!own && r.first && !m.authorName.isNullOrBlank()) Text(m.authorName, style = MaterialTheme.typography.labelMedium, color = cs.primary)
-                if (m.replyId != null || m.replyContent != null) Text(m.replyContent.orEmpty().take(200).ifBlank { "Anhang" }, Modifier.padding(vertical = 2.dp).clip(RoundedCornerShape(8.dp)).background(cs.surface.copy(alpha = .5f)).clickable(onClick = onQuote).padding(horizontal = 8.dp, vertical = 4.dp), maxLines = 2, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                if (m.replyId != null || m.replyContent != null) Text(m.replyContent.orEmpty().let { if (TextFile.isFileMessage(it)) "Datei als Text" else it.take(200) }.ifBlank { "Anhang" }, Modifier.padding(vertical = 2.dp).clip(RoundedCornerShape(8.dp)).background(cs.surface.copy(alpha = .5f)).clickable(onClick = onQuote).padding(horizontal = 8.dp, vertical = 4.dp), maxLines = 2, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 if (m.hasAttachment) {
                     if (m.attachmentIsImage) AsyncImage(app.repos.messenger.downloadUrl(chatId, m.attachmentId!!), m.attachmentName, Modifier.padding(vertical = 4.dp).fillMaxWidth().heightIn(max = 220.dp).clip(RoundedCornerShape(14.dp)).combinedClickable(onClick = { viewer = true }, onLongClick = onLong), contentScale = ContentScale.Crop)
                     else AssistChip(onClick = { open() }, label = { Text(m.attachmentName ?: "Anhang", maxLines = 1) }, leadingIcon = { Icon(Icons.Rounded.AttachFile, null, Modifier.size(18.dp)) })
                     if (m.attachmentIsImage && viewer) ImageZoomDialog(app.repos.messenger.downloadUrl(chatId, m.attachmentId!!), m.attachmentName ?: "Bild") { viewer = false }
                 } else if (m.pending && m.attachmentName != null) AssistChip(onClick = {}, label = { Text(m.attachmentName, maxLines = 1) }, leadingIcon = { Icon(Icons.Rounded.AttachFile, null, Modifier.size(18.dp)) })
-                if (m.content.isNotBlank()) {
+                if (tf != null) TextFileCard(tf.first, tf.second, own, cs)
+                else if (m.content.isNotBlank()) {
                     val long = m.content.length > BUBBLE_MAX; val txt = linkify(if (long) m.content.take(BUBBLE_MAX).trimEnd() + "…" else m.content, query.trim(), cs.primary, cs.tertiaryContainer)
                     val uri = androidx.compose.ui.platform.LocalUriHandler.current
                     androidx.compose.foundation.text.ClickableText(txt, style = MaterialTheme.typography.bodyLarge.copy(color = if (own) cs.onPrimaryContainer else cs.onSurface), onClick = { off -> txt.getStringAnnotations("URL", off, off).firstOrNull()?.let { runCatching { uri.openUri(it.item) } } ?: onLong() }, maxLines = 30, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)

@@ -1,0 +1,67 @@
+package app.meineschule.expressive.data
+
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.util.zip.CRC32
+
+/**
+ * Experimentell: Dateien als reinen Text übertragen. Jeweils 20 Bit der Datei werden auf einen Unicode-Codepoint abgebildet
+ * (U+0000–U+D7FF und U+E000–U+1007FF; die Surrogate D800–DFFF sind in UTF-8/JSON nicht darstellbar). Das nutzt praktisch den ganzen Unicode-Raum,
+ * einschließlich Steuerzeichen – jedoch kann ein Server solche Zeichen verändern; deshalb enthält jede Datei eine CRC32-Prüfsumme.
+ *
+ * Nachricht: `⟦MSDF:<id>.<teil>.<gesamt>⟧` + Nutzdaten + `⟦/MSDF⟧`. Die Erkennung beim Empfang ist immer aktiv, nur das Senden ist optional.
+ * Nutzdaten (vor der Codierung): Länge(4 Byte) · Namenslänge(1) · Name(UTF-8) · Daten · CRC32 über alles davor (4).
+ */
+object TextFile {
+    const val START = "⟦MSDF:"; const val HEAD_END = '⟧'; const val END = "⟦/MSDF⟧"
+    const val PART_CODEPOINTS = 1500
+    const val MAX_BYTES = 100 * 1024
+
+    data class Part(val id: String, val idx: Int, val total: Int, val payload: String)
+    data class Decoded(val name: String, val data: ByteArray)
+    sealed interface State { data class Done(val file: Decoded) : State; data class Missing(val have: Int, val total: Int) : State; data object Broken : State }
+
+    private fun toCp(v: Int) = if (v < 0xD800) v else v + 0x800
+    private fun fromCp(cp: Int): Int = when { cp < 0xD800 -> cp; cp >= 0xE000 && cp - 0x800 < (1 shl 20) -> cp - 0x800; else -> -1 }
+
+    fun isFileMessage(content: String?) = content != null && content.trimStart().startsWith(START)
+
+    fun parse(content: String): Part? {
+        val t = content.trim(); if (!t.startsWith(START) || !t.endsWith(END)) return null
+        val he = t.indexOf(HEAD_END, START.length); if (he < 0) return null
+        val h = t.substring(START.length, he).split('.'); if (h.size != 3) return null
+        val idx = h[1].toIntOrNull() ?: return null; val total = h[2].toIntOrNull() ?: return null
+        if (idx < 1 || total < 1 || idx > total) return null
+        return Part(h[0], idx, total, t.substring(he + 1, t.length - END.length))
+    }
+
+    /** Datei → Textnachrichten (jeweils höchstens [PART_CODEPOINTS] Zeichen Nutzdaten). */
+    fun encode(name: String, data: ByteArray): List<String> {
+        val nb = name.toByteArray().let { if (it.size > 200) it.copyOf(200) else it }
+        val body = ByteArrayOutputStream().apply { write(ByteBuffer.allocate(4).putInt(data.size).array()); write(nb.size); write(nb); write(data) }.toByteArray()
+        val crc = CRC32().apply { update(body) }.value.toInt()
+        val all = body + ByteBuffer.allocate(4).putInt(crc).array()
+        val cps = ArrayList<Int>(all.size * 8 / 20 + 2); var buf = 0L; var bits = 0
+        for (b in all) { buf = (buf shl 8) or (b.toLong() and 0xFF); bits += 8; while (bits >= 20) { cps += toCp(((buf shr (bits - 20)) and 0xFFFFF).toInt()); bits -= 20; buf = buf and ((1L shl bits) - 1) } }
+        if (bits > 0) cps += toCp(((buf shl (20 - bits)) and 0xFFFFF).toInt())
+        val id = (1..6).map { "abcdefghijklmnopqrstuvwxyz0123456789".random() }.joinToString("")
+        val chunks = cps.chunked(PART_CODEPOINTS)
+        return chunks.mapIndexed { i, c -> START + id + "." + (i + 1) + "." + chunks.size + HEAD_END + String(c.toIntArray(), 0, c.size) + END }
+    }
+    fun messageCount(bytes: Int) = ((bytes + 9 + 40) * 8 / 20 + PART_CODEPOINTS) / PART_CODEPOINTS
+
+    /** Setzt alle Teile mit gleicher Kennung zusammen. */
+    fun assemble(parts: List<Part>): State {
+        val total = parts.first().total; val byIdx = parts.associateBy { it.idx }
+        if (byIdx.size < total) return State.Missing(byIdx.size, total)
+        val bytes = ByteArrayOutputStream(); var buf = 0L; var bits = 0
+        for (i in 1..total) { val p = byIdx[i] ?: return State.Broken; var k = 0
+            while (k < p.payload.length) { val cp = p.payload.codePointAt(k); k += Character.charCount(cp); val v = fromCp(cp); if (v < 0) return State.Broken
+                buf = (buf shl 20) or v.toLong(); bits += 20; while (bits >= 8) { bytes.write(((buf shr (bits - 8)) and 0xFF).toInt()); bits -= 8; buf = buf and ((1L shl bits) - 1) } } }
+        val a = bytes.toByteArray(); if (a.size < 9) return State.Broken
+        val len = ByteBuffer.wrap(a, 0, 4).int; val nl = a[4].toInt() and 0xFF
+        val end = 5 + nl + len; if (len < 0 || end + 4 > a.size) return State.Broken
+        val crc = CRC32().apply { update(a, 0, end) }.value.toInt(); if (crc != ByteBuffer.wrap(a, end, 4).int) return State.Broken
+        return State.Done(Decoded(String(a, 5, nl), a.copyOfRange(5 + nl, end)))
+    }
+}

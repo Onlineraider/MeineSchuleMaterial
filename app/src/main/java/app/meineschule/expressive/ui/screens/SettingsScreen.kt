@@ -92,6 +92,9 @@ fun SettingsScreen(onBack: () -> Unit, nav: androidx.navigation.NavHostControlle
                 }
                 if (edit) TimesDialog(eff, { v -> app.prefs.lessonTimes = LessonTimes.serialize(v); edit = false }, { edit = false; if (app.prefs.lessonTimes == null) custom = false })
             }
+            item { SectionTitle("Experimentell") }
+            item { val tf by app.prefs.textFiles.collectAsState()
+                Column(Modifier.padding(horizontal = 16.dp)) { SwitchRow("Dateien als Text senden", "Wandelt eine Datei in Text-Nachrichten um (fast alle Unicode-Zeichen, mit Prüfsumme). Empfangen und Wiederherstellen solcher Nachrichten funktioniert immer, auch wenn dies aus ist. Server oder andere Apps können Zeichen verändern.", tf, true, Icons.Rounded.Science) { app.prefs.setTextFiles(it) } } }
             item { SectionTitle("Sprache") }
             item {
                 val langs = (app.session.school.collectAsState().value?.languages).orEmpty(); val cur by app.prefs.language.collectAsState(); var open by remember { mutableStateOf(false) }
