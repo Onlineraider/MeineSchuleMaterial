@@ -15,7 +15,6 @@ import java.util.zip.CRC32
 object TextFile {
     const val START = "⟦MSDF:"; const val HEAD_END = '⟧'; const val END = "⟦/MSDF⟧"
     const val PART_CODEPOINTS = 1500
-    const val MAX_BYTES = 20 * 1024 * 1024   // Speicher-Schutz
     const val MAX_MESSAGES = 5000   // Obergrenze je Datei (Teile liegen in einem Zusatz-Chat, nicht im Hauptchat)
 
     data class Part(val id: String, val idx: Int, val total: Int, val payload: String)
@@ -52,7 +51,7 @@ object TextFile {
     }
 
     /** Datei → Textnachrichten (jeweils höchstens [PART_CODEPOINTS] Zeichen Nutzdaten). */
-    fun encode(name: String, data: ByteArray, partCp: Int = PART_CODEPOINTS): List<String> {
+    fun encode(name: String, data: ByteArray, partCp: Int = PART_CODEPOINTS, fixedId: String? = null): List<String> {
         val nb = name.toByteArray().let { if (it.size > 200) it.copyOf(200) else it }
         val body = ByteArrayOutputStream().apply { write(ByteBuffer.allocate(4).putInt(data.size).array()); write(nb.size); write(nb); write(data) }.toByteArray()
         val crc = CRC32().apply { update(body) }.value.toInt()
@@ -60,8 +59,8 @@ object TextFile {
         val cps = ArrayList<Int>(all.size * 8 / 20 + 2); var buf = 0L; var bits = 0
         for (b in all) { buf = (buf shl 8) or (b.toLong() and 0xFF); bits += 8; while (bits >= 20) { cps += toCp(((buf shr (bits - 20)) and 0xFFFFF).toInt()); bits -= 20; buf = buf and ((1L shl bits) - 1) } }
         if (bits > 0) cps += toCp(((buf shl (20 - bits)) and 0xFFFFF).toInt())
-        val id = (1..6).map { "abcdefghijklmnopqrstuvwxyz0123456789".random() }.joinToString("")
-        val chunks = cps.chunked(partCp.coerceAtLeast(100))
+        val id = fixedId ?: (1..6).map { "abcdefghijklmnopqrstuvwxyz0123456789".random() }.joinToString("")
+        val chunks = cps.chunked(partCp.coerceAtLeast(1))
         return chunks.mapIndexed { i, c -> START + id + "." + (i + 1) + "." + chunks.size + HEAD_END + String(c.toIntArray(), 0, c.size) + END }
     }
     /** Zufällige Nutzdaten aus dem gesamten Codierungsraum (für den Übertragungstest). */

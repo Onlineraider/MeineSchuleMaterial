@@ -87,6 +87,9 @@ class Prefs(ctx: Context) {
     /** Zeichen pro Textnachricht beim Senden von Dateien als Text (per Übertragungstest ermittelbar). */
     val textPartCp = MutableStateFlow(sp.getInt("textPartCp", 1500))
     fun setTextPartCp(n: Int) { textPartCp.value = n; sp.edit().putInt("textPartCp", n).apply() }
+    /** Größte erlaubte Datei (MB) beim Senden als Text. */
+    val textMaxMb = MutableStateFlow(sp.getInt("textMaxMb", 20))
+    fun setTextMaxMb(n: Int) { textMaxMb.value = n; sp.edit().putInt("textMaxMb", n).apply() }
     val testReminders = MutableStateFlow(sp.getBoolean("testReminders", false))
     fun setTestReminders(v: Boolean) { testReminders.value = v; sp.edit().putBoolean("testReminders", v).apply() }
     val testLead = MutableStateFlow(sp.getInt("testLead", 2))

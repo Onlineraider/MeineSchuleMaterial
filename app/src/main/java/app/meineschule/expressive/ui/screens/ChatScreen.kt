@@ -93,6 +93,22 @@ class ChatController(private val scope: CoroutineScope, private val repos: Repos
             } catch (e: Throwable) { refStates[ref.id] = RefState.Error(e.message ?: "Laden fehlgeschlagen"); onError(e.message ?: "Laden fehlgeschlagen") }
         }
     }
+    /** Ganze Text-Datei löschen: alle Teile im Zusatz-Chat (und ggf. im Hauptchat) plus den Verweis. */
+    fun deleteFile(fileId: String, total: Int, refMsg: Message?, onError: (String) -> Unit) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                for (sid in repos.shadowChats[chatId.lowercase()].orEmpty().toList()) {
+                    val ids = mutableListOf<String>(); var page = 1
+                    while (page <= 500 && ids.size < total) { val l = repos.messenger.items(sid, page, 10); if (l.isEmpty()) break
+                        l.filter { TextFile.parse(it.content)?.id == fileId }.forEach { ids += it.id }; if (l.size < 10) break; page++ }
+                    ids.chunked(50).forEach { repos.messenger.delete(sid, it) }
+                }
+                val main = (store.list.filter { TextFile.parse(it.content)?.id == fileId }.map { it.id } + listOfNotNull(refMsg?.id)).distinct().filter { !it.startsWith("tmp:") }
+                main.chunked(50).forEach { repos.messenger.delete(chatId, it) }
+                store.remove(main); refStates.remove(fileId); cacheFile(fileId)?.delete(); bump()
+            } catch (e: Throwable) { onError(e.asApi().userText) }
+        }
+    }
     /** Datei als Text: Teile in den Zusatz-Chat, im Hauptchat nur ein Verweis (zur Sicherheit/Übersicht). Fällt auf den Hauptchat zurück, wenn kein Zusatz-Chat möglich ist. */
     fun sendTextFile(name: String, bytes: ByteArray, parts: List<String>, onError: (String) -> Unit) {
         val id = TextFile.parse(parts[0])!!.id; val ref = TextFile.refMessage(id, parts.size, bytes.size, name)
@@ -179,7 +195,7 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
     val snack = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
     var input by remember { mutableStateOf("") }; var replyTo by remember { mutableStateOf<Message?>(null) }; var picked by remember { mutableStateOf(listOf<Triple<ByteArray, String, String>>()) }
-    var actionFor by remember { mutableStateOf<Message?>(null) }; var deleteFor by remember { mutableStateOf<Message?>(null) }; var emojiFor by remember { mutableStateOf<Message?>(null) }
+    var actionFor by remember { mutableStateOf<Message?>(null) }; var deleteFor by remember { mutableStateOf<Message?>(null) }; var deleteFileFor by remember { mutableStateOf<Message?>(null) }; var emojiFor by remember { mutableStateOf<Message?>(null) }
     var showInfo by remember { mutableStateOf(false) }; var confirmDeleteChat by remember { mutableStateOf(false) }; var emojiPanel by remember { mutableStateOf(false) }
     var find by remember { mutableStateOf(false) }; var query by remember { mutableStateOf("") }; var menu by remember { mutableStateOf(false) }
     fun toast(t: String) { scope.launch { snack.showSnackbar(t) } }
@@ -199,7 +215,7 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
     val pickText = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         val (bytes, _, name) = Files.read(ctx, uri)
-        if (bytes.size > TextFile.MAX_BYTES) { toast("Datei zu groß (höchstens ${TextFile.MAX_BYTES / 1024 / 1024} MB)."); return@rememberLauncherForActivityResult }
+        if (bytes.size > app.prefs.textMaxMb.value * 1024L * 1024L) { toast("Datei zu groß (Einstellung: höchstens ${app.prefs.textMaxMb.value} MB)."); return@rememberLauncherForActivityResult }
         val parts = TextFile.encode(Urls.safeFileName(name), bytes, app.prefs.textPartCp.value)
         if (parts.size > TextFile.MAX_MESSAGES) toast("Das wären ${parts.size} Nachrichten – erlaubt sind höchstens ${TextFile.MAX_MESSAGES}.") else tfSend = Triple(bytes, name, parts)
     }
@@ -305,6 +321,7 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
             ListItem({ Text("In anderer App öffnen") }, Modifier.clickable { close { scope.launch { try { Files.open(ctx, app.api.bytes(app.repos.messenger.downloadUrl(chatId, m.attachmentId!!)), m.attachmentName ?: "Anhang") } catch (e: Throwable) { toast("Öffnen fehlgeschlagen") } } } }, leadingContent = { Icon(Icons.Rounded.OpenInNew, null) })
         }
         if (m.content.isNotBlank()) ListItem({ Text("Text kopieren") }, Modifier.clickable { close { clip.setText(AnnotatedString(m.content)); toast("Kopiert") } }, leadingContent = { Icon(Icons.Rounded.ContentCopy, null) })
+        if ((TextFile.parseRef(m.content) != null || TextFile.parse(m.content) != null) && (m.canDelete || m.own == true || c?.isOwner == true)) ListItem({ Text("Ganze Datei löschen", color = cs.error) }, Modifier.clickable { close { deleteFileFor = m } }, leadingContent = { Icon(Icons.Rounded.DeleteSweep, null, tint = cs.error) })
         if (m.canDelete || m.own == true || c?.isOwner == true) ListItem({ Text("Löschen", color = cs.error) }, Modifier.clickable { close { deleteFor = m } }, leadingContent = { Icon(Icons.Rounded.Delete, null, tint = cs.error) })
     } } }
     emojiFor?.let { m -> ModalBottomSheet({ emojiFor = null }, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
@@ -313,6 +330,8 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
             if (m.myVote != null) TextButton({ emojiFor = null; ctl.react(m, null, ::toast) }) { Text("Meine Reaktion entfernen") } } } }
     tfSend?.let { (bytes, name, parts) -> AlertDialog({ tfSend = null }, confirmButton = { TextButton({ ctl.sendTextFile(name, bytes, parts, ::toast); tfSend = null }) { Text("Senden") } }, dismissButton = { TextButton({ tfSend = null }) { Text("Abbrechen") } },
         title = { Text("Datei als Text senden?") }, text = { Text("„${Urls.safeFileName(name)}“ (${bytes.size / 1024 + 1} KB) wird in ${parts.size} Teil${if (parts.size == 1) "" else "e"} zerlegt und über einen Hilfs-Chat mit denselben Teilnehmenden übertragen. In diesem Chat erscheint nur ein Verweis; andere müssen die Datei bewusst laden. Experimentell: Nutzer der Original-App sehen den Hilfs-Chat und unleserlichen Text.") }) }
+    deleteFileFor?.let { m -> val r = TextFile.parseRef(m.content); val p = TextFile.parse(m.content)
+        ConfirmDialog("Ganze Datei löschen?", "Alle Teile der Datei und der Verweis werden gelöscht, soweit du dazu berechtigt bist.", "Löschen", { ctl.deleteFile(r?.id ?: p!!.id, r?.total ?: p!!.total, m, ::toast) }, { deleteFileFor = null }, destructive = true) }
     deleteFor?.let { m -> ConfirmDialog("Nachricht löschen?", "Die Nachricht wird gelöscht, soweit du dazu berechtigt bist.", "Löschen", { ctl.delete(listOf(m.id), ::toast) }, { deleteFor = null }, destructive = true) }
     fullText?.let { t -> val chunks = remember(t) { t.chunked(1500) }
         ModalBottomSheet({ fullText = null }) { androidx.compose.foundation.text.selection.SelectionContainer { LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp)) { items(chunks.size) { Text(chunks[it], style = MaterialTheme.typography.bodyLarge) } } } } }

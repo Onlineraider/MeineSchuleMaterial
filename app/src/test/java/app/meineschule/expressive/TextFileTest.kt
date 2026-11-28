@@ -39,4 +39,14 @@ class TextFileTest {
         assertTrue(TextFile.isFileMessage(m)); assertNull(TextFile.parseRef("Hallo"))
         val n = TextFile.shadowName("AB12-CD"); assertEquals("ab12-cd", TextFile.shadowMainId(n)); assertNull(TextFile.shadowMainId("Klasse 10c"))
     }
+    @Test fun specVectors() {
+        fun cps(m: String) = TextFile.parse(m)!!.payload.codePoints().toArray().joinToString(" ") { Integer.toHexString(it) }
+        val v1 = TextFile.encode("hallo.txt", "Hello".toByteArray(), 1500, "abc123")
+        assertEquals(1, v1.size)
+        assertEquals("0 509 68e16 c746f 2ef47 87c48 65ec6 c77f1 57020 60800", cps(v1[0]))
+        val v2 = TextFile.encode("a.bin", ByteArray(10) { it.toByte() }, 5, "zz9")
+        assertEquals(2, v2.size)
+        assertEquals("0 a05 61ae6 2716e 10", cps(v2[0])); assertEquals("20b04 5060 71009 c60a1 11b00", cps(v2[1]))
+        assertTrue(v2[0].startsWith("\u27E6MSDF:zz9.1.2\u27E7"))
+    }
 }

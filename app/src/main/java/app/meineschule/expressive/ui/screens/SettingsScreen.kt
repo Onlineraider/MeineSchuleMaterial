@@ -31,6 +31,7 @@ import app.meineschule.expressive.work.Notifier
 import app.meineschule.expressive.work.Reminders
 import app.meineschule.expressive.net.DebugLog
 import app.meineschule.expressive.data.LessonTimes
+import app.meineschule.expressive.data.TextFile
 import kotlinx.coroutines.launch
 
 /** Vollständiges Abmelden: Tokens, Sitzung, Hub, Hintergrundjobs und heruntergeladene Dateien werden entfernt. */
@@ -95,7 +96,10 @@ fun SettingsScreen(onBack: () -> Unit, nav: androidx.navigation.NavHostControlle
             item { SectionTitle("Experimentell") }
             item { val tf by app.prefs.textFiles.collectAsState()
                 Column(Modifier.padding(horizontal = 16.dp)) { SwitchRow("Dateien als Text senden", "Wandelt eine Datei in Text-Nachrichten um (fast alle Unicode-Zeichen, mit Prüfsumme). Empfangen und Wiederherstellen solcher Nachrichten funktioniert immer, auch wenn dies aus ist. Server oder andere Apps können Zeichen verändern.", tf, true, Icons.Rounded.Science) { app.prefs.setTextFiles(it) }
-                    val cp by app.prefs.textPartCp.collectAsState()
+                    val cp by app.prefs.textPartCp.collectAsState(); val mb by app.prefs.textMaxMb.collectAsState()
+                    StepSlider("Maximale Dateigröße", listOf(1, 2, 5, 10, 20, 50, 100), mb, { "$it MB" }) { app.prefs.setTextMaxMb(it) }
+                    StepSlider("Zeichen pro Nachricht", listOf(500, 1500, 5000, 20000, 50000, 100000, 200000, 500000, 1000000, 3000000), cp, { if (it >= 1000) "%,d".format(java.util.Locale.GERMANY, it) else "$it" }) { app.prefs.setTextPartCp(it) }
+                    Text("≈ ${cp * 5 / 2 / 1024} KB Datei je Nachricht · höchstens ${TextFile.MAX_MESSAGES} Nachrichten je Datei.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
                     ActionRow("Übertragung testen", "Zeichentest und maximale Nachrichtenlänge ermitteln. Aktuell: $cp Zeichen pro Nachricht.", Icons.Rounded.Science) { nav.navigate("texttest") } } }
             item { SectionTitle("Sprache") }
             item {
@@ -170,6 +174,15 @@ fun SettingsScreen(onBack: () -> Unit, nav: androidx.navigation.NavHostControlle
 @Composable private fun SwitchRow(title: String, text: String, checked: Boolean, enabled: Boolean, icon: androidx.compose.ui.graphics.vector.ImageVector, onChange: (Boolean) -> Unit) {
     GroupedItem(0, 1, title, supporting = text, leading = { TileIcon(icon) }, trailing = { Switch(checked, onChange, enabled = enabled) }, onClick = if (enabled) ({ onChange(!checked) }) else null, modifier = Modifier.padding(vertical = 2.dp))
 }
+/** Regler mit festen Stufen. */
+@Composable private fun StepSlider(label: String, values: List<Int>, current: Int, fmt: (Int) -> String, onChange: (Int) -> Unit) {
+    val idx = values.indexOfFirst { it >= current }.let { if (it < 0) values.lastIndex else it }
+    Column(Modifier.padding(horizontal = 4.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(label, style = MaterialTheme.typography.bodyLarge); Text(fmt(current), style = MaterialTheme.typography.titleSmall) }
+        Slider(idx.toFloat(), { onChange(values[it.toInt().coerceIn(0, values.lastIndex)]) }, valueRange = 0f..values.lastIndex.toFloat(), steps = values.size - 2)
+    }
+}
+
 @Composable private fun ActionRow(title: String, text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, enabled: Boolean = true, danger: Boolean = false, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     GroupedItem(0, 1, title, supporting = text, leading = { TileIcon(icon, container = if (danger) cs.errorContainer else cs.secondaryContainer, content = if (danger) cs.onErrorContainer else cs.onSecondaryContainer) }, onClick = if (enabled) onClick else null, modifier = Modifier.padding(vertical = 2.dp))
