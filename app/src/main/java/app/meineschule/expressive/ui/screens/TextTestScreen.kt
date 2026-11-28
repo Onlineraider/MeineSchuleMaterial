@@ -52,9 +52,9 @@ fun TextTestScreen(nav: NavHostController) {
     fun lengthTest() { val c = chat ?: return; busy = true; log.clear(); best = null; scope.launch {
         fun msg(n: Int) = TextFile.START + "test.1.1" + TextFile.HEAD_END + TextFile.randomPayload(n) + TextFile.END
         var lo = 0; var hi = -1; var n = 1500
-        while (n <= 400_000 && hi < 0) { val (ok, info) = probe(c.id, msg(n)); log += "${if (ok) "✓" else "✗"} $n Zeichen: $info"; if (ok) { lo = n; n *= 2 } else hi = n; delay(300) }
+        while (n <= 3_200_000 && hi < 0) { val (ok, info) = probe(c.id, msg(n)); log += "${if (ok) "✓" else "✗"} $n Zeichen: $info"; if (ok) { lo = n; n *= 2 } else hi = n; delay(300) }
         if (hi > 0) { while (hi - lo > maxOf(50, lo / 40)) { val mid = (lo + hi) / 2; val (ok, info) = probe(c.id, msg(mid)); log += "${if (ok) "✓" else "✗"} $mid Zeichen: $info"; if (ok) lo = mid else hi = mid; delay(300) } }
-        if (lo > 0) { best = lo; log += "Ergebnis: bis etwa $lo Zeichen pro Nachricht funktionieren (≈ ${lo * 5 / 2 / 1024} KB Datei je Nachricht)." } else log += "Schon 1500 Zeichen funktionieren nicht – Zeichentest prüfen."
+        if (lo > 0) { best = lo; log += (if (hi < 0) "Ergebnis: Auch $lo Zeichen gehen noch – eine Obergrenze wurde im Test nicht gefunden (≈ ${lo * 5 / 2 / 1024} KB Datei je Nachricht)." else "Ergebnis: bis etwa $lo Zeichen pro Nachricht funktionieren (≈ ${lo * 5 / 2 / 1024} KB Datei je Nachricht).") } else log += "Schon 1500 Zeichen funktionieren nicht – Zeichentest prüfen."
         busy = false } }
 
     PageScaffold(title = "Übertragungstest", subtitle = "Zeichen und Nachrichtenlänge", onBack = { nav.popBackStack() }) { pad ->
@@ -70,8 +70,10 @@ fun TextTestScreen(nav: NavHostController) {
             }
             if (busy) item { LinearProgressIndicator(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) }
             best?.let { b -> item { Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cs.primaryContainer).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Maximal ≈ $b Zeichen pro Nachricht", style = MaterialTheme.typography.titleMedium, color = cs.onPrimaryContainer)
-                Button({ app.prefs.setTextPartCp((b * 9 / 10).coerceAtLeast(500)); log += "Als Standard übernommen: ${(b * 9 / 10).coerceAtLeast(500)} Zeichen pro Nachricht." }, shapes = ButtonDefaults.shapes()) { Text("90 % als Standard übernehmen") }
+                Text("Mindestens ≈ $b Zeichen pro Nachricht möglich", style = MaterialTheme.typography.titleMedium, color = cs.onPrimaryContainer)
+                val rec = (b * 9 / 10).coerceIn(500, 200_000)
+                Button({ app.prefs.setTextPartCp(rec); log += "Als Standard übernommen: $rec Zeichen pro Nachricht." }, shapes = ButtonDefaults.shapes()) { Text("$rec Zeichen als Standard übernehmen") }
+                Text("Empfehlung: 90 % des Werts, höchstens 200 000 – größere Nachrichten sind für Server, Handy und Chat-Liste unhandlich.", style = MaterialTheme.typography.bodySmall, color = cs.onPrimaryContainer)
             } } }
             if (log.isNotEmpty()) item { SectionTitle("Ergebnis") }
             itemsIndexed(log) { _, l -> Text(l, Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodyMedium, color = if (l.startsWith("✗")) cs.error else cs.onSurface) }

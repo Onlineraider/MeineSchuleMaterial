@@ -151,6 +151,7 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
     val pickText = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         val (bytes, _, name) = Files.read(ctx, uri)
+        if (bytes.size > TextFile.MAX_BYTES) { toast("Datei zu groß (höchstens ${TextFile.MAX_BYTES / 1024 / 1024} MB)."); return@rememberLauncherForActivityResult }
         val parts = TextFile.encode(Urls.safeFileName(name), bytes, app.prefs.textPartCp.value)
         if (parts.size > TextFile.MAX_MESSAGES) toast("Das wären ${parts.size} Nachrichten – erlaubt sind höchstens ${TextFile.MAX_MESSAGES}.") else tfSend = Triple(bytes, name, parts)
     }

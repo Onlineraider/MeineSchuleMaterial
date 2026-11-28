@@ -15,6 +15,7 @@ import java.util.zip.CRC32
 object TextFile {
     const val START = "⟦MSDF:"; const val HEAD_END = '⟧'; const val END = "⟦/MSDF⟧"
     const val PART_CODEPOINTS = 1500
+    const val MAX_BYTES = 20 * 1024 * 1024   // Speicher-Schutz
     const val MAX_MESSAGES = 200   // Obergrenze je Datei, damit ein Versehen den Chat nicht flutet
 
     data class Part(val id: String, val idx: Int, val total: Int, val payload: String)
