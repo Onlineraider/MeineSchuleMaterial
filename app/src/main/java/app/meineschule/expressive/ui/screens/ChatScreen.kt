@@ -233,6 +233,10 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
             FilledTonalIconButton({ close { emojiFor = m } }) { Icon(Icons.Rounded.AddReaction, "Weitere Reaktionen") }
         }
         if (c?.canPost != false) ListItem({ Text("Antworten") }, Modifier.clickable { close { replyTo = m } }, leadingContent = { Icon(Icons.AutoMirrored.Rounded.Reply, null) })
+        if (m.hasAttachment) {
+            ListItem({ Text("Anhang speichern") }, Modifier.clickable { close { scope.launch { try { toast(Files.save(ctx, app.api.bytes(app.repos.messenger.downloadUrl(chatId, m.attachmentId!!)), m.attachmentName ?: "Anhang")) } catch (e: Throwable) { toast("Speichern fehlgeschlagen") } } } }, leadingContent = { Icon(Icons.Rounded.Download, null) })
+            ListItem({ Text("In anderer App öffnen") }, Modifier.clickable { close { scope.launch { try { Files.open(ctx, app.api.bytes(app.repos.messenger.downloadUrl(chatId, m.attachmentId!!)), m.attachmentName ?: "Anhang") } catch (e: Throwable) { toast("Öffnen fehlgeschlagen") } } } }, leadingContent = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) })
+        }
         if (m.content.isNotBlank()) ListItem({ Text("Text kopieren") }, Modifier.clickable { close { clip.setText(AnnotatedString(m.content)); toast("Kopiert") } }, leadingContent = { Icon(Icons.Rounded.ContentCopy, null) })
         if (m.canDelete || m.own == true || c?.isOwner == true) ListItem({ Text("Löschen", color = cs.error) }, Modifier.clickable { close { deleteFor = m } }, leadingContent = { Icon(Icons.Rounded.Delete, null, tint = cs.error) })
     } } }
@@ -303,6 +307,7 @@ private fun linkify(text: String, hl: String, linkColor: Color, hlColor: Color) 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable private fun Bubble(r: Row.Msg, chatId: String, query: String, onLong: () -> Unit, onRetry: () -> Unit, onReact: (String?) -> Unit, onMore: () -> Unit, onAuthor: () -> Unit, flash: Boolean = false, onQuote: () -> Unit = {}, onFull: () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme; val m = r.m; val own = m.own == true; val ctx = LocalContext.current; val app = LocalApp.current; val scope = rememberCoroutineScope()
+    var viewer by remember { mutableStateOf(false) }
     fun open() { val id = m.attachmentId ?: return; scope.launch { runCatching { Files.open(ctx, app.api.bytes(app.repos.messenger.downloadUrl(chatId, id)), m.attachmentName ?: "Anhang") } } }
     Row(Modifier.fillMaxWidth().padding(top = if (r.first) 8.dp else 2.dp), horizontalArrangement = if (own) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Bottom) {
         if (!own) Box(Modifier.width(40.dp).clickable(enabled = r.last && m.authorId != null, onClick = onAuthor)) { if (r.last) PersonAvatar(m.authorName ?: "?", m.authorId?.let { app.repos.school.avatarUrl(it) }, 32.dp, key = m.authorId ?: m.authorName ?: "") }
@@ -312,8 +317,9 @@ private fun linkify(text: String, hl: String, linkColor: Color, hlColor: Color) 
                 if (!own && r.first && !m.authorName.isNullOrBlank()) Text(m.authorName, style = MaterialTheme.typography.labelMedium, color = cs.primary)
                 if (m.replyId != null || m.replyContent != null) Text(m.replyContent.orEmpty().take(200).ifBlank { "Anhang" }, Modifier.padding(vertical = 2.dp).clip(RoundedCornerShape(8.dp)).background(cs.surface.copy(alpha = .5f)).clickable(onClick = onQuote).padding(horizontal = 8.dp, vertical = 4.dp), maxLines = 2, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 if (m.hasAttachment) {
-                    if (m.attachmentIsImage) AsyncImage(app.repos.messenger.downloadUrl(chatId, m.attachmentId!!), m.attachmentName, Modifier.padding(vertical = 4.dp).fillMaxWidth().heightIn(max = 220.dp).clip(RoundedCornerShape(14.dp)).clickable { open() }, contentScale = ContentScale.Crop)
+                    if (m.attachmentIsImage) AsyncImage(app.repos.messenger.downloadUrl(chatId, m.attachmentId!!), m.attachmentName, Modifier.padding(vertical = 4.dp).fillMaxWidth().heightIn(max = 220.dp).clip(RoundedCornerShape(14.dp)).combinedClickable(onClick = { viewer = true }, onLongClick = onLong), contentScale = ContentScale.Crop)
                     else AssistChip(onClick = { open() }, label = { Text(m.attachmentName ?: "Anhang", maxLines = 1) }, leadingIcon = { Icon(Icons.Rounded.AttachFile, null, Modifier.size(18.dp)) })
+                    if (m.attachmentIsImage && viewer) ImageZoomDialog(app.repos.messenger.downloadUrl(chatId, m.attachmentId!!), m.attachmentName ?: "Bild") { viewer = false }
                 } else if (m.pending && m.attachmentName != null) AssistChip(onClick = {}, label = { Text(m.attachmentName, maxLines = 1) }, leadingIcon = { Icon(Icons.Rounded.AttachFile, null, Modifier.size(18.dp)) })
                 if (m.content.isNotBlank()) {
                     val long = m.content.length > BUBBLE_MAX; val txt = linkify(if (long) m.content.take(BUBBLE_MAX).trimEnd() + "…" else m.content, query.trim(), cs.primary, cs.tertiaryContainer)

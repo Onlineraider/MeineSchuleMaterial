@@ -46,6 +46,7 @@ fun MoreScreen(nav: NavHostController) {
         if (avail["lost"] != false) add(Entry("Fundsachen", "Gefundenes ansehen oder melden", Icons.Rounded.Inventory2, "lost"))
         if (avail["protocols"] != false) add(Entry("Protokolle", "Sitzungen, Tagesordnungen und Dateien", Icons.Rounded.Description, "protocols"))
         if (s != null && s.links.isNotEmpty()) add(Entry("Weitere Links", "Von deiner Schule bereitgestellt", Icons.Rounded.Link, "links"))
+        add(Entry("Speicher & Anhänge", "Kontingent und alle gesendeten Dateien", Icons.Rounded.Folder, "storage"))
         add(Entry("Profil", profile?.displayName ?: "Konto und Schulen", Icons.Rounded.Person, "profile"))
         add(Entry("Einstellungen", "Darstellung, Sicherheit, Datenschutz", Icons.Rounded.Tune, "settings"))
     }

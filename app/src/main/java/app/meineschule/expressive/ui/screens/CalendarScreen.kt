@@ -45,6 +45,8 @@ fun CalendarScreen() {
     var month by remember { mutableStateOf(YearMonth.now()) }; var selected by remember { mutableStateOf(LocalDate.now()) }
     var mode by remember { mutableStateOf(CalMode.Month) }
     var detail by remember { mutableStateOf<CalendarEvent?>(null) }
+    val focus by app.calendarFocus.collectAsState()
+    LaunchedEffect(focus) { focus?.let { f -> Dates.date(f.start)?.let { d -> selected = d; month = YearMonth.from(d); if (mode == CalMode.Agenda) mode = CalMode.Month }; app.calendarFocus.value = null } }
     val snack = remember { SnackbarHostState() }
     val weekStart = Dates.weekStart(selected)
     fun step(n: Long) { when (mode) { CalMode.Month -> { month = month.plusMonths(n); selected = month.atDay(minOf(selected.dayOfMonth, month.lengthOfMonth())) }; CalMode.Week -> { selected = selected.plusWeeks(n); month = YearMonth.from(selected) }; CalMode.Agenda -> {} } }

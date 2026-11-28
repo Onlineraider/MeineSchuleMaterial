@@ -237,17 +237,24 @@ fun LazyListScope.groupedItems(count: Int, item: @Composable (Int) -> Unit) { it
     }
 }
 
-/** Profilbild groß ansehen (Doppeltipp/Zwei-Finger-Zoom, Tippen außerhalb schließt). */
+/** Bild groß ansehen (Doppeltipp/Zwei-Finger-Zoom, Tippen außerhalb schließt) – mit „Speichern“ und „In anderer App öffnen“. */
 @Composable fun ImageZoomDialog(url: String, name: String, onDismiss: () -> Unit) {
     var scale by remember { mutableFloatStateOf(1f) }; var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val app = app.meineschule.expressive.LocalApp.current; val ctx = LocalContext.current; val scope = rememberCoroutineScope()
+    val fileName = if (name.substringAfterLast('.', "").length in 2..4) name else "$name.jpg"
+    fun act(save: Boolean) { scope.launch { try { val b = app.api.bytes(url); if (save) android.widget.Toast.makeText(ctx, Files.save(ctx, b, fileName), android.widget.Toast.LENGTH_SHORT).show() else Files.open(ctx, b, fileName) } catch (e: Throwable) { android.widget.Toast.makeText(ctx, "Das hat nicht geklappt", android.widget.Toast.LENGTH_SHORT).show() } } }
     androidx.compose.ui.window.Dialog(onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .92f)).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onDismiss), contentAlignment = Alignment.Center) {
-            AsyncImage(ImageRequest.Builder(LocalContext.current).data(url).build(), name, Modifier.fillMaxWidth().aspectRatio(1f)
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .94f)).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onDismiss), contentAlignment = Alignment.Center) {
+            AsyncImage(ImageRequest.Builder(ctx).data(url).build(), name, Modifier.fillMaxSize()
                 .pointerInput(Unit) { detectTransformGestures { _, pan, zoom, _ -> scale = (scale * zoom).coerceIn(1f, 6f); offset = if (scale > 1f) offset + pan else androidx.compose.ui.geometry.Offset.Zero } }
                 .pointerInput(Unit) { detectTapGestures(onDoubleTap = { if (scale > 1f) { scale = 1f; offset = androidx.compose.ui.geometry.Offset.Zero } else scale = 3f }, onTap = { }) }
                 .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y }, contentScale = androidx.compose.ui.layout.ContentScale.Fit)
-            Text(name, Modifier.align(Alignment.BottomCenter).padding(24.dp), color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.titleMedium)
-            IconButton(onDismiss, Modifier.align(Alignment.TopEnd).padding(16.dp)) { Icon(Icons.Rounded.Close, "Schließen", tint = androidx.compose.ui.graphics.Color.White) }
+            Text(name, Modifier.align(Alignment.TopStart).padding(start = 20.dp, top = 28.dp, end = 72.dp), color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+            IconButton(onDismiss, Modifier.align(Alignment.TopEnd).padding(12.dp)) { Icon(Icons.Rounded.Close, "Schließen", tint = androidx.compose.ui.graphics.Color.White) }
+            Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FilledTonalButton({ act(true) }, shapes = ButtonDefaults.shapes()) { Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Speichern") }
+                FilledTonalButton({ act(false) }, shapes = ButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("In App öffnen") }
+            }
         }
     }
 }

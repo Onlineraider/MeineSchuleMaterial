@@ -108,7 +108,7 @@ fun HomeScreen(nav: NavHostController) {
                     is UiState.Ready -> {
                         val next = s.data.filter { (Dates.date(it.start) ?: today) >= today }.sortedBy { Dates.parse(it.start) }.take(3)
                         if (next.isEmpty()) EmptyState(Icons.Rounded.EventAvailable, "Keine Termine", "Aktuell stehen keine Termine an.", Modifier.padding(vertical = 0.dp))
-                        else Column { next.forEachIndexed { i, e -> GroupedItem(i, next.size, e.title, supporting = listOfNotNull(Dates.parse(e.start)?.let { d -> if (e.allDay) Dates.dayShort(d.toLocalDate()) else "${Dates.dayShort(d.toLocalDate())} · ${Dates.time(d)}" }, e.location).joinToString(" · "), leading = { TileIcon(Icons.Rounded.Event) }, onClick = { nav.goTop("calendar") }) } }
+                        else Column { next.forEachIndexed { i, e -> GroupedItem(i, next.size, e.title, supporting = listOfNotNull(Dates.parse(e.start)?.let { d -> if (e.allDay) Dates.dayShort(d.toLocalDate()) else "${Dates.dayShort(d.toLocalDate())} · ${Dates.time(d)}" }, e.location).joinToString(" · "), leading = { TileIcon(Icons.Rounded.Event) }, onClick = { app.calendarFocus.value = e; nav.goTop("calendar") }) } }
                     }
                 }
             }

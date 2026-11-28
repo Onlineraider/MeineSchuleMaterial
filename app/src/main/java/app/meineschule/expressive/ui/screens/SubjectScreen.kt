@@ -24,6 +24,7 @@ import app.meineschule.expressive.LocalApp
 import app.meineschule.expressive.core.Dates
 import app.meineschule.expressive.data.*
 import app.meineschule.expressive.ui.components.*
+import app.meineschule.expressive.ui.nav.goTop
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -75,7 +76,7 @@ fun SubjectScreen(name: String, studentId: String?, nav: NavHostController) {
                 val events = (calL.state as? UiState.Ready)?.data.orEmpty().filter { e -> SubjectMatch.eventSubjects(e, subs.orEmpty(), hm, ov.alias) { sb, d -> sid?.let { app.subjects.hasLesson(it, d, sb, names, hm, ov.alias) } }.any { it.name == subject.name } && (Dates.parse(e.end ?: e.start)?.toLocalDate() ?: today) >= today }.sortedBy { it.start.orEmpty() }.take(8)
                 if (events.isNotEmpty()) {
                     item { SectionTitle("Anstehende Termine") }
-                    itemsIndexed(events) { i, e -> GroupedItem(i, events.size, e.title, supporting = Dates.parse(e.start)?.let { Dates.dayShort(it.toLocalDate()) + if (e.start?.contains('T') == true) " · " + Dates.time(it) else "" }, leading = { TileIcon(Icons.Rounded.Event) }, onClick = { nav.navigate("calendar") }) }
+                    itemsIndexed(events) { i, e -> GroupedItem(i, events.size, e.title, supporting = Dates.parse(e.start)?.let { Dates.dayShort(it.toLocalDate()) + if (e.start?.contains('T') == true) " · " + Dates.time(it) else "" }, leading = { TileIcon(Icons.Rounded.Event) }, onClick = { app.calendarFocus.value = e; nav.goTop("calendar") }) }
                 }
 
                 // Noten

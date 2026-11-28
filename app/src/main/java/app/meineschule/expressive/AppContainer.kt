@@ -109,6 +109,8 @@ class AppContainer(val context: Context) {
     @Volatile var inForeground = false
     /** Von außen eingehende Links/Teilen-Inhalte; wird im angemeldeten Zustand konsumiert. */
     val pendingLink = MutableStateFlow<DeepLink?>(null)
+    /** Termin, auf den der Kalender beim nächsten Öffnen springen soll (aus „Nächste Termine“, Fächern …). */
+    val calendarFocus = MutableStateFlow<app.meineschule.expressive.data.CalendarEvent?>(null)
 }
 
 /** Aktive Schule, Profil, Schulstatus. Beim Schulwechsel werden alle schulbezogenen Daten verworfen. */
