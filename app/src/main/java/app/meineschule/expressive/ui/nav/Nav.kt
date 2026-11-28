@@ -98,6 +98,7 @@ fun MainShell() {
             composable(Dest.Calendar.route) { CalendarScreen() }
             composable(Dest.More.route) { MoreScreen(nav) }
             composable("storage") { StorageScreen(nav) }
+            composable("texttest") { TextTestScreen(nav) }
             composable("media") { MediaScreen(nav) }
             composable("media/{id}") { MediaDetailScreen(it.arguments!!.getString("id")!!, onBack = { nav.popBackStack() }) }
             composable("hip") { HipScreen(onBack = { nav.popBackStack() }) }

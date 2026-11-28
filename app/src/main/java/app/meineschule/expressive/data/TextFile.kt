@@ -15,7 +15,7 @@ import java.util.zip.CRC32
 object TextFile {
     const val START = "⟦MSDF:"; const val HEAD_END = '⟧'; const val END = "⟦/MSDF⟧"
     const val PART_CODEPOINTS = 1500
-    const val MAX_BYTES = 100 * 1024
+    const val MAX_MESSAGES = 200   // Obergrenze je Datei, damit ein Versehen den Chat nicht flutet
 
     data class Part(val id: String, val idx: Int, val total: Int, val payload: String)
     data class Decoded(val name: String, val data: ByteArray)
@@ -36,7 +36,7 @@ object TextFile {
     }
 
     /** Datei → Textnachrichten (jeweils höchstens [PART_CODEPOINTS] Zeichen Nutzdaten). */
-    fun encode(name: String, data: ByteArray): List<String> {
+    fun encode(name: String, data: ByteArray, partCp: Int = PART_CODEPOINTS): List<String> {
         val nb = name.toByteArray().let { if (it.size > 200) it.copyOf(200) else it }
         val body = ByteArrayOutputStream().apply { write(ByteBuffer.allocate(4).putInt(data.size).array()); write(nb.size); write(nb); write(data) }.toByteArray()
         val crc = CRC32().apply { update(body) }.value.toInt()
@@ -45,10 +45,11 @@ object TextFile {
         for (b in all) { buf = (buf shl 8) or (b.toLong() and 0xFF); bits += 8; while (bits >= 20) { cps += toCp(((buf shr (bits - 20)) and 0xFFFFF).toInt()); bits -= 20; buf = buf and ((1L shl bits) - 1) } }
         if (bits > 0) cps += toCp(((buf shl (20 - bits)) and 0xFFFFF).toInt())
         val id = (1..6).map { "abcdefghijklmnopqrstuvwxyz0123456789".random() }.joinToString("")
-        val chunks = cps.chunked(PART_CODEPOINTS)
+        val chunks = cps.chunked(partCp.coerceAtLeast(100))
         return chunks.mapIndexed { i, c -> START + id + "." + (i + 1) + "." + chunks.size + HEAD_END + String(c.toIntArray(), 0, c.size) + END }
     }
-    fun messageCount(bytes: Int) = ((bytes + 9 + 40) * 8 / 20 + PART_CODEPOINTS) / PART_CODEPOINTS
+    /** Zufällige Nutzdaten aus dem gesamten Codierungsraum (für den Übertragungstest). */
+    fun randomPayload(n: Int, rnd: java.util.Random = java.util.Random()): String { val a = IntArray(n) { toCp(rnd.nextInt(1 shl 20)) }; return String(a, 0, n) }
 
     /** Setzt alle Teile mit gleicher Kennung zusammen. */
     fun assemble(parts: List<Part>): State {

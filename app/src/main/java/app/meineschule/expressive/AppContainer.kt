@@ -84,6 +84,9 @@ class Prefs(ctx: Context) {
     /** Experimentell: Dateien als Text senden (Empfang ist immer aktiv). */
     val textFiles = MutableStateFlow(sp.getBoolean("textFiles", false))
     fun setTextFiles(v: Boolean) { textFiles.value = v; sp.edit().putBoolean("textFiles", v).apply() }
+    /** Zeichen pro Textnachricht beim Senden von Dateien als Text (per Übertragungstest ermittelbar). */
+    val textPartCp = MutableStateFlow(sp.getInt("textPartCp", 1500))
+    fun setTextPartCp(n: Int) { textPartCp.value = n; sp.edit().putInt("textPartCp", n).apply() }
     val testReminders = MutableStateFlow(sp.getBoolean("testReminders", false))
     fun setTestReminders(v: Boolean) { testReminders.value = v; sp.edit().putBoolean("testReminders", v).apply() }
     val testLead = MutableStateFlow(sp.getInt("testLead", 2))

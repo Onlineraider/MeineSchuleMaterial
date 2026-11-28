@@ -94,7 +94,9 @@ fun SettingsScreen(onBack: () -> Unit, nav: androidx.navigation.NavHostControlle
             }
             item { SectionTitle("Experimentell") }
             item { val tf by app.prefs.textFiles.collectAsState()
-                Column(Modifier.padding(horizontal = 16.dp)) { SwitchRow("Dateien als Text senden", "Wandelt eine Datei in Text-Nachrichten um (fast alle Unicode-Zeichen, mit Prüfsumme). Empfangen und Wiederherstellen solcher Nachrichten funktioniert immer, auch wenn dies aus ist. Server oder andere Apps können Zeichen verändern.", tf, true, Icons.Rounded.Science) { app.prefs.setTextFiles(it) } } }
+                Column(Modifier.padding(horizontal = 16.dp)) { SwitchRow("Dateien als Text senden", "Wandelt eine Datei in Text-Nachrichten um (fast alle Unicode-Zeichen, mit Prüfsumme). Empfangen und Wiederherstellen solcher Nachrichten funktioniert immer, auch wenn dies aus ist. Server oder andere Apps können Zeichen verändern.", tf, true, Icons.Rounded.Science) { app.prefs.setTextFiles(it) }
+                    val cp by app.prefs.textPartCp.collectAsState()
+                    ActionRow("Übertragung testen", "Zeichentest und maximale Nachrichtenlänge ermitteln. Aktuell: $cp Zeichen pro Nachricht.", Icons.Rounded.Science) { nav.navigate("texttest") } } }
             item { SectionTitle("Sprache") }
             item {
                 val langs = (app.session.school.collectAsState().value?.languages).orEmpty(); val cur by app.prefs.language.collectAsState(); var open by remember { mutableStateOf(false) }
