@@ -49,4 +49,15 @@ class TextFileTest {
         assertEquals("0 a05 61ae6 2716e 10", cps(v2[0])); assertEquals("20b04 5060 71009 c60a1 11b00", cps(v2[1]))
         assertTrue(v2[0].startsWith("\u27E6MSDF:zz9.1.2\u27E7"))
     }
+    @Test fun v2DeflateVectorAndRoundtrip() {
+        val cps = intArrayOf(0x0,0x16fe,0x1057,0x23674,0x78f4f,0x350cd,0xca49d,0x75908,0x504d2,0x95954,0xf098e,0x59472,0x68a0,0x308de,0x4baf8,0x20800)
+        val part = TextFile.Part("v3", 1, 1, String(cps, 0, cps.size))
+        val r = TextFile.assemble(listOf(part)) as TextFile.State.Done
+        assertEquals("r.txt", r.file.name); assertArrayEquals("Hello, Welt! ".repeat(50).toByteArray(), r.file.data)
+        val big = ByteArray(50_000) { (it % 7).toByte() }
+        val enc = TextFile.encode("k.bin", big, 1500, compress = true); assertTrue(enc.size < 12)
+        val d = TextFile.assemble(enc.map { TextFile.parse(it)!! }.reversed()) as TextFile.State.Done; assertArrayEquals(big, d.file.data)
+        val rnd = ByteArray(5000).also { java.util.Random(1).nextBytes(it) }
+        val e2 = TextFile.encode("r.bin", rnd, 1500, compress = true); assertEquals(TextFile.encode("r.bin", rnd, 1500, "x").size, e2.size)  // nicht komprimierbar → altes Format
+    }
 }

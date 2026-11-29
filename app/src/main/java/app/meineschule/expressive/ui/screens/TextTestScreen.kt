@@ -49,6 +49,25 @@ fun TextTestScreen(nav: NavHostController) {
         val (ok, info) = probe(c.id, " x "); log += (if (ok) "✓ " else "⚠ ") + "Leerzeichen am Rand: " + info
         log += "Fertig."; busy = false } }
 
+    /** Alle Unicode-Zeichen (außer Surrogaten) in Blöcken senden; bei Abweichung per Halbierung die genauen Zeichen finden. */
+    fun fullTest() { val c = chat ?: return; busy = true; log.clear(); scope.launch {
+        val bad = ArrayList<Int>(); var probes = 0; var aborted = false
+        fun chunk(from: Int, to: Int): String { val b = StringBuilder(); for (cp in from until to) if (cp !in 0xD800..0xDFFF) b.appendCodePoint(cp); return b.toString() }
+        suspend fun check(from: Int, to: Int) {
+            if (aborted || (from >= 0xD800 && to <= 0xE000)) return
+            if (probes >= 700) { aborted = true; return }; probes++
+            val (ok, _) = probe(c.id, "A" + chunk(from, to) + "Z"); if (ok) return
+            if (to - from <= 1) { bad += from; return }
+            val mid = (from + to) / 2; check(from, mid); check(mid, to)
+        }
+        var i = 0; var n = 0
+        while (i < 0x110000 && !aborted) { val j = minOf(0x110000, i + 20_000); check(i, j); i = j; n++; if (n % 8 == 0) log += "… bis U+%05X geprüft (${bad.size} Abweichungen)".format(i); delay(200) }
+        if (aborted) log += "✗ Abgebrochen: zu viele Abweichungen/Anfragen (${bad.size} Zeichen bisher gefunden)."
+        if (bad.isEmpty() && !aborted) log += "✓ Alle 1 112 064 Unicode-Zeichen kamen unverändert zurück."
+        else { val r = ArrayList<String>(); var s0 = -1; var prev = -2; for (cp in bad.sorted() + listOf(Int.MAX_VALUE)) { if (cp != prev + 1) { if (s0 >= 0) r += if (s0 == prev) "U+%04X".format(s0) else "U+%04X–U+%04X".format(s0, prev); s0 = cp }; prev = cp }
+            log += "✗ Verändert werden ${bad.size} Zeichen: " + r.take(40).joinToString(", ") + if (r.size > 40) " …" else "" }
+        log += "Fertig ($probes Testnachrichten)."; busy = false } }
+
     fun lengthTest() { val c = chat ?: return; busy = true; log.clear(); best = null; scope.launch {
         fun msg(n: Int) = TextFile.START + "test.1.1" + TextFile.HEAD_END + TextFile.randomPayload(n) + TextFile.END
         var lo = 0; var hi = -1; var n = 1500
@@ -65,6 +84,7 @@ fun TextTestScreen(nav: NavHostController) {
             item {
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton({ charTest() }, enabled = chat != null && !busy, shapes = ButtonDefaults.shapes()) { Text("Zeichentest") }
+                    FilledTonalButton({ fullTest() }, enabled = chat != null && !busy, shapes = ButtonDefaults.shapes()) { Text("Alle Zeichen") }
                     FilledTonalButton({ lengthTest() }, enabled = chat != null && !busy, shapes = ButtonDefaults.shapes()) { Text("Längentest") }
                 }
             }

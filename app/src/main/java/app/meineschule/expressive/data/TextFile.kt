@@ -51,9 +51,13 @@ object TextFile {
     }
 
     /** Datei → Textnachrichten (jeweils höchstens [PART_CODEPOINTS] Zeichen Nutzdaten). */
-    fun encode(name: String, data: ByteArray, partCp: Int = PART_CODEPOINTS, fixedId: String? = null): List<String> {
+    fun encode(name: String, data: ByteArray, partCp: Int = PART_CODEPOINTS, fixedId: String? = null, compress: Boolean = false): List<String> {
         val nb = name.toByteArray().let { if (it.size > 200) it.copyOf(200) else it }
-        val body = ByteArrayOutputStream().apply { write(ByteBuffer.allocate(4).putInt(data.size).array()); write(nb.size); write(nb); write(data) }.toByteArray()
+        val z = if (compress) deflate(data) else null   // nur wenn es sich lohnt, sonst bleibt es das alte (v1) Format
+        val body = ByteArrayOutputStream().apply {
+            if (z == null) { write(ByteBuffer.allocate(4).putInt(data.size).array()); write(nb.size); write(nb); write(data) }
+            else { write(ByteBuffer.allocate(4).putInt(z.size).array()); write(V2); write(FLAG_DEFLATE); write(nb.size); write(nb); write(z) }
+        }.toByteArray()
         val crc = CRC32().apply { update(body) }.value.toInt()
         val all = body + ByteBuffer.allocate(4).putInt(crc).array()
         val cps = IntArray((all.size * 8 + 19) / 20); var n = 0; var buf = 0L; var bits = 0
@@ -62,6 +66,19 @@ object TextFile {
         val id = fixedId ?: (1..6).map { "abcdefghijklmnopqrstuvwxyz0123456789".random() }.joinToString("")
         val size = partCp.coerceAtLeast(1); val total = (n + size - 1) / size
         return (0 until total).map { i -> val from = i * size; val len = minOf(size, n - from); START + id + "." + (i + 1) + "." + total + HEAD_END + String(cps, from, len) + END }
+    }
+    /** v2: Namenslängen-Byte 0xFE, dann Flags (Bit 0 = Deflate roh), Namenslänge, Name, gespeicherte Daten. v1-Clients sehen daran „beschädigt“. */
+    const val V2 = 0xFE; const val FLAG_DEFLATE = 1; const val MAX_INFLATED = 512L * 1024 * 1024
+    fun deflate(data: ByteArray): ByteArray? {
+        if (data.size < 64) return null
+        val d = java.util.zip.Deflater(9, true); d.setInput(data); d.finish(); val out = ByteArrayOutputStream(data.size / 2 + 64); val buf = ByteArray(65536)
+        while (!d.finished()) { val n = d.deflate(buf); out.write(buf, 0, n); if (out.size() >= data.size - 16) { d.end(); return null } }
+        d.end(); return out.toByteArray().takeIf { it.size < data.size * 0.97 && it.size <= data.size - 16 }
+    }
+    fun inflate(z: ByteArray): ByteArray? {
+        val i = java.util.zip.Inflater(true); i.setInput(z); val out = ByteArrayOutputStream(z.size * 3); val buf = ByteArray(65536)
+        try { while (!i.finished()) { val n = i.inflate(buf); if (n == 0 && (i.needsInput() || i.needsDictionary())) return null; out.write(buf, 0, n); if (out.size() > MAX_INFLATED) return null } } catch (_: java.util.zip.DataFormatException) { return null } finally { i.end() }
+        return out.toByteArray()
     }
     /** Anzahl Nachrichten, ohne zu codieren (für die Vorab-Prüfung). */
     fun estimateParts(dataBytes: Int, nameBytes: Int, partCp: Int): Int { val cp = ((9L + nameBytes + dataBytes) * 8 + 19) / 20; val s = partCp.coerceAtLeast(1); return ((cp + s - 1) / s).toInt().coerceAtLeast(1) }
@@ -78,9 +95,12 @@ object TextFile {
             while (k < p.payload.length) { val cp = p.payload.codePointAt(k); k += Character.charCount(cp); val v = fromCp(cp); if (v < 0) return State.Broken
                 buf = (buf shl 20) or v.toLong(); bits += 20; while (bits >= 8) { bytes.write(((buf shr (bits - 8)) and 0xFF).toInt()); bits -= 8; buf = buf and ((1L shl bits) - 1) } } }
         val a = bytes.toByteArray(); if (a.size < 9) return State.Broken
-        val len = ByteBuffer.wrap(a, 0, 4).int; val nl = a[4].toInt() and 0xFF
-        val end = 5 + nl + len; if (len < 0 || end + 4 > a.size) return State.Broken
+        val len = ByteBuffer.wrap(a, 0, 4).int; val nl0 = a[4].toInt() and 0xFF
+        val v2 = nl0 == V2; if (v2 && a.size < 12) return State.Broken
+        val flags = if (v2) a[5].toInt() and 0xFF else 0; val nl = if (v2) a[6].toInt() and 0xFF else nl0; val hdr = (if (v2) 7 else 5) + nl
+        val end = hdr + len; if (len < 0 || nl > 200 || end + 4 > a.size) return State.Broken
         val crc = CRC32().apply { update(a, 0, end) }.value.toInt(); if (crc != ByteBuffer.wrap(a, end, 4).int) return State.Broken
-        return State.Done(Decoded(String(a, 5, nl), a.copyOfRange(5 + nl, end)))
+        var data = a.copyOfRange(hdr, end); if (flags and FLAG_DEFLATE != 0) data = inflate(data) ?: return State.Broken
+        return State.Done(Decoded(String(a, hdr - nl, nl), data))
     }
 }

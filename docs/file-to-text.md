@@ -37,6 +37,19 @@ offset  size  field
 ```
 Call this byte string `all`.
 
+### 3a. Container v2 (optional Deflate compression, added Nov 2026)
+If compressing the data saves ≥ 3 % **and** ≥ 16 bytes, a sender uses v2; otherwise it MUST write the v1 layout above (so old clients keep working for incompressible files).
+```
+0   4   storedLen   uint32 = length of the STORED (compressed) data
+4   1   0xFE        marker (v1 nameLen is ≤ 200, so 0xFE is unambiguous)
+5   1   flags       bit 0 = data is raw Deflate (RFC 1951, no zlib/gzip header; JS CompressionStream('deflate-raw'), Java Deflater(level, nowrap=true), Python zlib wbits=-15)
+6   1   nameLen
+7   n   name        UTF-8
+7+n storedLen  data (compressed if flag bit 0)
+…   4   crc32       over ALL preceding bytes (of the stored form)
+```
+Receivers: if byte 4 is `0xFE` parse v2, else v1; after CRC check inflate if flag bit 0 (reject if the output exceeds 512 MB → "broken"). Clients that do not know v2 read the 0xFE as a name length and report the file as corrupt (checksum/length mismatch) — acceptable, no garbage file is produced. Unknown flag bits: ignore. Compression is skipped for data < 64 bytes.
+
 ## 4. Text encoding: 20 bits per code point
 1. Read `all` as a bit stream (MSB first). Cut it into **20-bit groups** `v` (0 … 1 048 575). The last group is **zero-padded on the right**. (Padding bits are ignored when decoding because `dataLen` defines the end.)
 2. Map each group to a Unicode code point, **skipping the surrogate hole** U+D800–U+DFFF (not representable in UTF-8/JSON):
@@ -113,6 +126,7 @@ Deletion works only for messages the user is allowed to delete (own messages / c
 | `textPartCp` | slider 500, 1500, 5000, 20000, 50000, 100000, 200000, 500000, 1 000 000, 3 000 000 | 1500 | code points per part message; show "≈ partCp·2.5/1024 KB per message" |
 
 **Transmission test tool** (Settings → Experimental → "Übertragung testen"): user picks a chat they can post in; two tests that send real messages and **delete them again**, warning that members may get notifications:
+* *Full character test* ("Alle Zeichen"): send `"A" + chunk + "Z"` for all code points U+0000–U+10FFFF except surrogates in chunks of 20 000; compare read-back; on mismatch bisect (halve) to the exact changed code points (cap ≈ 700 messages), report the changed ranges or "all 1 112 064 unchanged". Delete every probe message afterwards.
 * *Character test*: for each class send `"A" + sample + "Z"` (plus `" x "` for edge spaces), read back via `Items`, compare, report ✓ unchanged / ✗ changed (show hex of what came back) / rejected (error text).
 * *Length test*: messages `⟦MSDF:test.1.1⟧ + random 20-bit payload (n code points) + ⟦/MSDF⟧`; start at 1500, **double** until it fails or reaches 3.2 M, then bisect between last OK and first failure until the gap < max(50, lo/40). A probe = send → wait 400 ms → read back via `Items?page=1&pagesize=15` → compare content equal → delete. Report the limit (or "≥ n, no limit found") and offer "adopt 90 % (max 200 000) as `textPartCp`".
 
@@ -132,6 +146,8 @@ Constants: `id = "abc123"`.
 **V3** — reference: `refMessage("abc123", 7, 12345, "Mein Bild.v2 (1).png")` = `"📦 Mein Bild.v2 (1).png (13 KB) – Datei als Text\n⟦MSDF-REF:abc123.7.12345.Mein%20Bild.v2%20%281%29.png⟧"`; parsing it yields `{id:"abc123", total:7, bytes:12345, name:"Mein Bild.v2 (1).png"}` (the Android app emits `Mein+Bild.v2+%281%29.png`, must parse equally).
 
 **V4** — `shadowName("AB12-CD")` = `⟦MSDF-CH:ab12-cd⟧`; `shadowMainId("⟦MSDF-CH:ab12-cd⟧")` = `ab12-cd`; `shadowMainId("Klasse 10c")` = null.
+
+**V6** — v2 decode: code points (hex) `0 16fe 1057 23674 78f4f 350cd ca49d 75908 504d2 95954 f098e 59472 68a0 308de 4baf8 20800` as the payload of a single part (id `v3`, 1 of 1) must assemble to name `r.txt`, data = `"Hello, Welt! "` repeated 50 times (650 bytes; stored 22 bytes deflated). Compressed bytes differ between Deflate implementations, so only **decoding** is a test vector; encoders just need to produce valid raw Deflate.
 
 **V5** — corruption: flip any single payload code point (e.g. replace the first by `x`, or by a surrogate/U+110000) → state **broken**; drop a part → **missing**.
 
