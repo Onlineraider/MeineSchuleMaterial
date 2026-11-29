@@ -61,6 +61,17 @@ Efficiency: 20 bit / code point = 2.5 file bytes per character (Base64: 0.75). I
 
 String handling warning (JS/Java): code points above U+FFFF are **surrogate pairs** in UTF-16 strings. Iterate by code point (`for (const ch of s)`, `codePointAt`, `String.fromCodePoint`), never by `.length`/`charAt`. `partCp` counts **code points**, not UTF-16 units. Build large strings in slices (`String.fromCodePoint(...arr)` overflows the stack for >~100k args).
 
+### 4a. Alternative encoding "few bytes" (ASCII mode, added Nov 2026)
+Two sender-selectable encodings of the same container bytes (section 3); the **receiver detects the mode from the part header** (section 5, 4th field `a`) and must support both.
+| Mode | Header | Bits per char | UTF-8 size vs. file | Use |
+|---|---|---|---|---|
+| **chars** (default) | `⟦MSDF:id.i.N⟧` | 20 | about +57 % | fewest characters per file |
+| **bytes** | `⟦MSDF:id.i.N.a⟧` | 6.33 | about +26 % | metered network / data saver |
+
+*Alphabet* (87 chars, ascending code point): ASCII 0x21-0x7E **without** `"` `&` `'` `+` `<` `>` `\` (JSON/HTML-escape-prone). Index = position in that list.
+*Packing*: bit stream (MSB first) cut into **19-bit** groups (last zero-padded); each group `v` becomes **3 chars**: `A[v/87^2] A[(v/87)%87] A[v%87]`. Decoding: chars in triples, `v = a*87^2 + b*87 + c`; `v >= 2^19`, a char outside the alphabet or a payload length not divisible by 3 means **broken**. Part sizes (`partCp`) are rounded down to a multiple of 3 (min 3) when sending.
+*Compression* (3a) applies to both modes. Clients choose the mode with a setting `textMode`: `auto` (default: *bytes* if the OS reports data saver or a metered network - Android `isActiveNetworkMetered` / Data Saver, web `navigator.connection.saveData` / `type==='cellular'` - else *chars*), `chars`, `bytes`. A header with `.a` is unknown to old clients, which ignore the part as normal text.
+
 ## 5. Part messages
 The code point stream is split into chunks of at most `partCp` code points (at least one chunk, even for empty payload). Chunk *i* (1-based) of *N* becomes one chat message:
 ```
@@ -122,6 +133,7 @@ Deletion works only for messages the user is allowed to delete (own messages / c
 | Key | UI | Default | Notes |
 |---|---|---|---|
 | `textFiles` | switch "Dateien als Text senden" | `false` | only controls **sending**; receiving is always active |
+| `textMode` | Automatisch / Wenig Zeichen / Wenig Daten | `auto` | section 4a |
 | `textMaxMb` | slider 1, 2, 5, 10, 20, 50, 100 MB | 20 | largest file the user may send |
 | `textPartCp` | slider 500, 1500, 5000, 20000, 50000, 100000, 200000, 500000, 1 000 000, 3 000 000 | 1500 | code points per part message; show "≈ partCp·2.5/1024 KB per message" |
 
@@ -149,7 +161,9 @@ Constants: `id = "abc123"`.
 
 **V6** — v2 decode: code points (hex) `0 16fe 1057 23674 78f4f 350cd ca49d 75908 504d2 95954 f098e 59472 68a0 308de 4baf8 20800` as the payload of a single part (id `v3`, 1 of 1) must assemble to name `r.txt`, data = `"Hello, Welt! "` repeated 50 times (650 bytes; stored 22 bytes deflated). Compressed bytes differ between Deflate implementations, so only **decoding** is a test vector; encoders just need to produce valid raw Deflate.
 
-**V5** — corruption: flip any single payload code point (e.g. replace the first by `x`, or by a surrogate/U+110000) → state **broken**; drop a part → **missing**.
+**V7** - few-bytes mode: `encode("hallo.txt", "Hello", partCp=1500, id="abc123", fewBytes)` = `⟦MSDF:abc123.1.1.a⟧!!!!%e?Grbb^ig!5@j.,ZMA8iA2(H)⟦/MSDF⟧`. The same part with `"` instead of `@` must be **broken**.
+
+**V5** - corruption: flip any single payload code point (e.g. replace the first by `x`, or by a surrogate/U+110000) → state **broken**; drop a part → **missing**.
 
 Round-trip property test: random bytes of sizes 0,1,2,3,4,5,9,10,11,100,3749,3750,3751,20000 (and all 256 byte values, and runs of 0xFF — they hit the surrogate gap mapping) must encode → shuffle parts → assemble → identical bytes and name.
 
