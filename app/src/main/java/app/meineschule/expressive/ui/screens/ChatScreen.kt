@@ -225,7 +225,7 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
                 val (bytes, _, name) = withContext(Dispatchers.IO) { Files.read(ctx, uri) }
                 if (bytes.size > app.prefs.textMaxMb.value * 1024L * 1024L) { toast("Datei zu groß (Einstellung: höchstens ${app.prefs.textMaxMb.value} MB)."); return@launch }
                 val safe = Urls.safeFileName(name)
-                val parts = withContext(Dispatchers.Default) { TextFile.encode(safe, bytes, app.prefs.textPartCp.value, compress = true) }
+                val parts = withContext(Dispatchers.Default) { TextFile.encode(safe, bytes, app.prefs.textPartCp.value, compress = true, fewBytes = app.prefs.fewBytesNow(ctx)) }
                 if (parts.size > TextFile.MAX_MESSAGES) { toast("Das wären ${parts.size} Nachrichten – erlaubt sind höchstens ${TextFile.MAX_MESSAGES}. Erhöhe die Zeichen pro Nachricht in den Einstellungen."); return@launch }
                 tfSend = Triple(bytes, name, parts)
             } catch (e: Throwable) { toast(if (e is OutOfMemoryError) "Zu wenig Arbeitsspeicher für diese Datei – nimm eine kleinere." else "Datei konnte nicht gelesen werden.") }

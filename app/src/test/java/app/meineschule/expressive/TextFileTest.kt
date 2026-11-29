@@ -60,4 +60,16 @@ class TextFileTest {
         val rnd = ByteArray(5000).also { java.util.Random(1).nextBytes(it) }
         val e2 = TextFile.encode("r.bin", rnd, 1500, compress = true); assertEquals(TextFile.encode("r.bin", rnd, 1500, "x").size, e2.size)  // nicht komprimierbar → altes Format
     }
+    @Test fun fewBytesMode() {
+        val m = TextFile.encode("hallo.txt", "Hello".toByteArray(), 1500, "abc123", fewBytes = true)
+        assertEquals(1, m.size); assertEquals("\u27E6MSDF:abc123.1.1.a\u27E7!!!!%e?Grbb^ig!5@j.,ZMA8iA2(H)\u27E6/MSDF\u27E7", m[0])
+        val rnd = java.util.Random(7)
+        for (n in listOf(0, 1, 2, 3, 9, 10, 100, 3749, 20_000, 70_000)) {
+            val d = ByteArray(n).also { rnd.nextBytes(it) }; if (n > 5) java.util.Arrays.fill(d, 2, minOf(n, 40), 0xFF.toByte())
+            val enc = TextFile.encode("ä.bin", d, 100, fewBytes = true, compress = true).map { TextFile.parse(it)!! }.reversed()
+            assertTrue(enc.all { it.ascii && it.payload.length % 3 == 0 })
+            val r = TextFile.assemble(enc) as TextFile.State.Done; assertArrayEquals(d, r.file.data); assertEquals("ä.bin", r.file.name)
+        }
+        val bad = TextFile.parse(m[0].replace("!5@", "!5\""))!!; assertEquals(TextFile.State.Broken, TextFile.assemble(listOf(bad)))
+    }
 }

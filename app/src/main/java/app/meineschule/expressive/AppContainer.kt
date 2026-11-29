@@ -88,6 +88,10 @@ class Prefs(ctx: Context) {
     val textPartCp = MutableStateFlow(sp.getInt("textPartCp", 1500))
     fun setTextPartCp(n: Int) { textPartCp.value = n; sp.edit().putInt("textPartCp", n).apply() }
     /** Größte erlaubte Datei (MB) beim Senden als Text. */
+    /** Kodierung beim Senden: "chars" = wenig Zeichen (Standard), "bytes" = wenig Daten, "auto" = bei Datensparmodus/getaktetem Netz wenig Daten, sonst wenig Zeichen. */
+    val textMode = MutableStateFlow(sp.getString("textMode", "auto") ?: "auto")
+    fun setTextMode(m: String) { textMode.value = m; sp.edit().putString("textMode", m).apply() }
+    fun fewBytesNow(ctx: android.content.Context): Boolean = when (textMode.value) { "bytes" -> true; "chars" -> false; else -> runCatching { val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java); cm.isActiveNetworkMetered || cm.restrictBackgroundStatus == android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED }.getOrDefault(false) }
     val textMaxMb = MutableStateFlow(sp.getInt("textMaxMb", 20))
     fun setTextMaxMb(n: Int) { textMaxMb.value = n; sp.edit().putInt("textMaxMb", n).apply() }
     val testReminders = MutableStateFlow(sp.getBoolean("testReminders", false))

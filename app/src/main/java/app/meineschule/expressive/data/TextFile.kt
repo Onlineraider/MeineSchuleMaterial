@@ -17,10 +17,14 @@ object TextFile {
     const val PART_CODEPOINTS = 1500
     const val MAX_MESSAGES = 5000   // Obergrenze je Datei (Teile liegen in einem Zusatz-Chat, nicht im Hauptchat)
 
-    data class Part(val id: String, val idx: Int, val total: Int, val payload: String)
+    data class Part(val id: String, val idx: Int, val total: Int, val payload: String, val ascii: Boolean = false)
     data class Decoded(val name: String, val data: ByteArray)
     sealed interface State { data class Done(val file: Decoded) : State; data class Missing(val have: Int, val total: Int) : State; data object Broken : State }
 
+    /** „Wenig Daten“-Modus: 87 ASCII-Zeichen (0x21–0x7E ohne " & ' + < > \), je 3 Zeichen = 19 Bit (≈ +26 % statt +57 % Bytes). Header-Feld `.a`. */
+    private val ALPHA: String = (0x21..0x7E).map { it.toChar() }.filter { it !in "\"&'+<>\\" }.joinToString("")
+    private val ALPHA_IDX = IntArray(128) { -1 }.also { a -> ALPHA.forEachIndexed { i, c -> a[c.code] = i } }
+    private const val B = 87
     private fun toCp(v: Int) = if (v < 0xD800) v else v + 0x800
     private fun fromCp(cp: Int): Int = when { cp < 0xD800 -> cp; cp >= 0xE000 && cp - 0x800 < (1 shl 20) -> cp - 0x800; else -> -1 }
 
@@ -44,14 +48,14 @@ object TextFile {
     fun parse(content: String): Part? {
         val t = content.trim(); if (!t.startsWith(START) || !t.endsWith(END)) return null
         val he = t.indexOf(HEAD_END, START.length); if (he < 0) return null
-        val h = t.substring(START.length, he).split('.'); if (h.size != 3) return null
+        val h = t.substring(START.length, he).split('.'); if (h.size != 3 && !(h.size == 4 && h[3] == "a")) return null
         val idx = h[1].toIntOrNull() ?: return null; val total = h[2].toIntOrNull() ?: return null
         if (idx < 1 || total < 1 || idx > total) return null
-        return Part(h[0], idx, total, t.substring(he + 1, t.length - END.length))
+        return Part(h[0], idx, total, t.substring(he + 1, t.length - END.length), h.size == 4)
     }
 
     /** Datei → Textnachrichten (jeweils höchstens [PART_CODEPOINTS] Zeichen Nutzdaten). */
-    fun encode(name: String, data: ByteArray, partCp: Int = PART_CODEPOINTS, fixedId: String? = null, compress: Boolean = false): List<String> {
+    fun encode(name: String, data: ByteArray, partCp: Int = PART_CODEPOINTS, fixedId: String? = null, compress: Boolean = false, fewBytes: Boolean = false): List<String> {
         val nb = name.toByteArray().let { if (it.size > 200) it.copyOf(200) else it }
         val z = if (compress) deflate(data) else null   // nur wenn es sich lohnt, sonst bleibt es das alte (v1) Format
         val body = ByteArrayOutputStream().apply {
@@ -60,10 +64,18 @@ object TextFile {
         }.toByteArray()
         val crc = CRC32().apply { update(body) }.value.toInt()
         val all = body + ByteBuffer.allocate(4).putInt(crc).array()
+        val id = fixedId ?: (1..6).map { "abcdefghijklmnopqrstuvwxyz0123456789".random() }.joinToString("")
+        if (fewBytes) {
+            val sb = CharArray(((all.size * 8 + 18) / 19) * 3); var n = 0; var buf = 0L; var bits = 0
+            fun put(v: Int) { sb[n++] = ALPHA[v / (B * B)]; sb[n++] = ALPHA[(v / B) % B]; sb[n++] = ALPHA[v % B] }
+            for (b in all) { buf = (buf shl 8) or (b.toLong() and 0xFF); bits += 8; while (bits >= 19) { put(((buf shr (bits - 19)) and 0x7FFFF).toInt()); bits -= 19; buf = buf and ((1L shl bits) - 1) } }
+            if (bits > 0) put(((buf shl (19 - bits)) and 0x7FFFF).toInt())
+            val size = (partCp.coerceAtLeast(3) / 3) * 3; val total = (n + size - 1) / size
+            return (0 until total).map { i -> val from = i * size; START + id + "." + (i + 1) + "." + total + ".a" + HEAD_END + String(sb, from, minOf(size, n - from)) + END }
+        }
         val cps = IntArray((all.size * 8 + 19) / 20); var n = 0; var buf = 0L; var bits = 0
         for (b in all) { buf = (buf shl 8) or (b.toLong() and 0xFF); bits += 8; while (bits >= 20) { cps[n++] = toCp(((buf shr (bits - 20)) and 0xFFFFF).toInt()); bits -= 20; buf = buf and ((1L shl bits) - 1) } }
         if (bits > 0) cps[n++] = toCp(((buf shl (20 - bits)) and 0xFFFFF).toInt())
-        val id = fixedId ?: (1..6).map { "abcdefghijklmnopqrstuvwxyz0123456789".random() }.joinToString("")
         val size = partCp.coerceAtLeast(1); val total = (n + size - 1) / size
         return (0 until total).map { i -> val from = i * size; val len = minOf(size, n - from); START + id + "." + (i + 1) + "." + total + HEAD_END + String(cps, from, len) + END }
     }
@@ -90,10 +102,15 @@ object TextFile {
     private fun assembleUnsafe(parts: List<Part>): State {
         val total = parts.first().total; val byIdx = parts.associateBy { it.idx }
         if (byIdx.size < total) return State.Missing(byIdx.size, total)
+        val ascii = parts.first().ascii; val w = if (ascii) 19 else 20
         val bytes = ByteArrayOutputStream(parts.sumOf { it.payload.length } * 20 / 16 / 2 + 16); var buf = 0L; var bits = 0
-        for (i in 1..total) { val p = byIdx[i] ?: return State.Broken; var k = 0
-            while (k < p.payload.length) { val cp = p.payload.codePointAt(k); k += Character.charCount(cp); val v = fromCp(cp); if (v < 0) return State.Broken
-                buf = (buf shl 20) or v.toLong(); bits += 20; while (bits >= 8) { bytes.write(((buf shr (bits - 8)) and 0xFF).toInt()); bits -= 8; buf = buf and ((1L shl bits) - 1) } } }
+        fun push(v: Int) { buf = (buf shl w) or v.toLong(); bits += w; while (bits >= 8) { bytes.write(((buf shr (bits - 8)) and 0xFF).toInt()); bits -= 8; buf = buf and ((1L shl bits) - 1) } }
+        var tri = 0; var tn = 0
+        for (i in 1..total) { val p = byIdx[i] ?: return State.Broken; if (p.ascii != ascii) return State.Broken; var k = 0
+            while (k < p.payload.length) {
+                if (ascii) { val c = p.payload[k++].code; val d = if (c < 128) ALPHA_IDX[c] else -1; if (d < 0) return State.Broken; tri = tri * B + d; if (++tn == 3) { if (tri >= (1 shl 19)) return State.Broken; push(tri); tri = 0; tn = 0 } }
+                else { val cp = p.payload.codePointAt(k); k += Character.charCount(cp); val v = fromCp(cp); if (v < 0) return State.Broken; push(v) } } }
+        if (tn != 0) return State.Broken
         val a = bytes.toByteArray(); if (a.size < 9) return State.Broken
         val len = ByteBuffer.wrap(a, 0, 4).int; val nl0 = a[4].toInt() and 0xFF
         val v2 = nl0 == V2; if (v2 && a.size < 12) return State.Broken
