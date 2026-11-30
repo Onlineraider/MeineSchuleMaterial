@@ -1,6 +1,7 @@
 package app.meineschule.expressive.data
 
 import java.security.*
+import java.security.interfaces.ECPublicKey
 import java.security.spec.*
 import java.util.Base64
 import javax.crypto.Cipher
