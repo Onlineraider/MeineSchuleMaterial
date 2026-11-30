@@ -114,7 +114,8 @@ class AppContainer(val context: Context) {
     val authedClient = Http.authed(plain, auth, originHost)      // Bearer nur für die eigene Origin (auch für Coil)
     val api = ApiClient(authedClient, origin)
     val portal = PortalClient(api, plain, origin)                // Cookie-Portal: bewusst OHNE Bearer-Interceptor
-    val repos = Repos(api, portal)
+    val e2e = E2eStore(context)
+    val repos = Repos(api, portal, e2e)
     val contacts = Contacts(repos)
     val subjects = Subjects(this)
     val hub = Hub(origin, auth, scope)

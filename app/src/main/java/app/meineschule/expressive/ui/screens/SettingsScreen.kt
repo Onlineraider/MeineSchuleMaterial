@@ -30,6 +30,7 @@ import app.meineschule.expressive.ui.components.*
 import app.meineschule.expressive.work.Notifier
 import app.meineschule.expressive.work.Reminders
 import app.meineschule.expressive.net.DebugLog
+import app.meineschule.expressive.data.E2e
 import app.meineschule.expressive.data.LessonTimes
 import app.meineschule.expressive.data.TextFile
 import kotlinx.coroutines.launch
@@ -107,6 +108,8 @@ fun SettingsScreen(onBack: () -> Unit, nav: androidx.navigation.NavHostControlle
                     ActionRow("Übertragung testen", "Zeichentest und maximale Nachrichtenlänge ermitteln. Aktuell: $cp Zeichen pro Nachricht.", Icons.Rounded.Science) { nav.navigate("texttest") }
                     val crash = remember { runCatching { java.io.File(ctx.filesDir, "last_crash.txt").takeIf { it.exists() }?.readText() }.getOrNull() }
                     if (crash != null) ActionRow("Letzten Absturz teilen", crash.lineSequence().firstOrNull() ?: "", Icons.Rounded.Info) { ctx.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, crash), "Absturzbericht")) } } }
+            item { SectionTitle("Verschlüsselung (experimentell)") }
+            item { E2eSettings() }
             item { SectionTitle("Sprache") }
             item {
                 val langs = (app.session.school.collectAsState().value?.languages).orEmpty(); val cur by app.prefs.language.collectAsState(); var open by remember { mutableStateOf(false) }
@@ -192,4 +195,31 @@ fun SettingsScreen(onBack: () -> Unit, nav: androidx.navigation.NavHostControlle
 @Composable private fun ActionRow(title: String, text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, enabled: Boolean = true, danger: Boolean = false, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     GroupedItem(0, 1, title, supporting = text, leading = { TileIcon(icon, container = if (danger) cs.errorContainer else cs.secondaryContainer, content = if (danger) cs.onErrorContainer else cs.onSecondaryContainer) }, onClick = if (enabled) onClick else null, modifier = Modifier.padding(vertical = 2.dp))
+}
+
+
+/** Ende-zu-Ende-Verschlüsselung: Schlüsselverwaltung. Funktionsweise siehe docs/e2e.md. */
+@Composable private fun E2eSettings() {
+    val app = LocalApp.current; val ctx = LocalContext.current; val e2 = app.e2e; val ver by e2.version.collectAsState(); var auto by remember { mutableStateOf(e2.autoAccept) }
+    var dlg by remember { mutableStateOf<String?>(null) }; var pw by remember { mutableStateOf("") }; var text by remember { mutableStateOf("") }; var msg by remember { mutableStateOf<String?>(null) }
+    val fp = remember(ver) { runCatching { e2.fingerprint }.getOrDefault("nicht verfügbar") }
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        Text("Ende-zu-Ende-Verschlüsselung gibt es nur in Chats mit genau einer weiteren Person, die ebenfalls diese App oder die Web-App nutzt. Du schaltest sie im Chat über das Schloss-Symbol ein; die andere Seite wird automatisch umgestellt.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
+        SwitchRow("Anfragen automatisch annehmen", "Wenn jemand Verschlüsselung anfragt, wird sofort umgestellt. Aus: du wirst vorher gefragt. Ein geänderter Schlüssel wird nie automatisch angenommen.", auto, true, Icons.Rounded.Lock) { auto = it; e2.autoAccept = it }
+        ActionRow("Mein Schlüssel", fp, Icons.Rounded.Info) { }
+        ActionRow("Schlüssel-Backup erstellen", "Mit Passwort geschützt – nötig, um auf einem zweiten Gerät (z. B. Web-App) dieselben Chats zu lesen.", Icons.Rounded.Save) { pw = ""; dlg = "export" }
+        ActionRow("Schlüssel-Backup einspielen", "Ersetzt deinen Schlüssel; bisherige Chat-Einstellungen gehen verloren.", Icons.Rounded.Download) { pw = ""; text = ""; dlg = "import" }
+        ActionRow("Neuen Schlüssel erzeugen", "Alte verschlüsselte Nachrichten sind danach nicht mehr lesbar.", Icons.Rounded.DeleteSweep) { dlg = "reset" }
+        msg?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(4.dp)) }
+    }
+    when (dlg) {
+        "export" -> AlertDialog({ dlg = null }, title = { Text("Backup-Passwort") }, text = { OutlinedTextField(pw, { pw = it }, label = { Text("Passwort (mind. 8 Zeichen)") }, singleLine = true) },
+            confirmButton = { TextButton({ if (pw.length >= 8) { val b = E2e.backup(e2.identity, pw); dlg = null
+                ctx.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, b), "Schlüssel-Backup")); msg = "Backup erstellt. Bewahre Text und Passwort getrennt auf." } }) { Text("Erstellen") } },
+            dismissButton = { TextButton({ dlg = null }) { Text("Abbrechen") } })
+        "import" -> AlertDialog({ dlg = null }, title = { Text("Backup einspielen") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(text, { text = it }, label = { Text("Backup-Text (MSDFKEY1…)") }); OutlinedTextField(pw, { pw = it }, label = { Text("Passwort") }, singleLine = true) } },
+            confirmButton = { TextButton({ runCatching { E2e.importBackup(text, pw) }.onSuccess { e2.replaceIdentity(it); msg = "Schlüssel eingespielt."; dlg = null }.onFailure { msg = it.message ?: "Fehler"; dlg = null } }) { Text("Einspielen") } },
+            dismissButton = { TextButton({ dlg = null }) { Text("Abbrechen") } })
+        "reset" -> ConfirmDialog("Neuen Schlüssel erzeugen?", "Alle bisher verschlüsselten Nachrichten und die Verschlüsselung in allen Chats gehen verloren. Dein Gegenüber bekommt eine Warnung wegen des geänderten Schlüssels.", "Erzeugen", { e2.resetIdentity(); msg = "Neuer Schlüssel erzeugt."; dlg = null }, { dlg = null }, destructive = true)
+    }
 }

@@ -32,6 +32,8 @@ data class Message(
     val replyId: String?, val replyContent: String?, val canDelete: Boolean, val isRead: Boolean,
     val attachmentId: String?, val attachmentName: String?, val reactions: List<Reaction>, val myVote: String?,
     val pending: Boolean = false, val failed: Boolean = false,
+    /** 0 = normal, 1 = Ende-zu-Ende-verschlüsselt und lesbar, 2 = verschlüsselt, aber nicht entschlüsselbar */
+    val enc: Int = 0,
 ) {
     val hasAttachment: Boolean get() = !attachmentId.isNullOrBlank()
     val attachmentIsImage: Boolean get() = attachmentName?.matches(Regex(".*\\.(jpe?g|png|gif|webp|heic|bmp)$", RegexOption.IGNORE_CASE)) == true

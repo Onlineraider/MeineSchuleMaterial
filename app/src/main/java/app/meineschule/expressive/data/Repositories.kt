@@ -7,7 +7,7 @@ import kotlinx.serialization.json.*
 import java.time.LocalDate
 
 /** Repositories: dünne Wrapper um die in der Doku belegten Endpunkte (siehe docs/API-MAPPING.md). Nichts erfunden. */
-class Repos(private val api: ApiClient, private val portal: PortalClient) {
+class Repos(private val api: ApiClient, private val portal: PortalClient, val e2e: E2eStore? = null) {
     /** Eigene User-ID (für „meine Reaktion“); wird von Session gesetzt. */
     @Volatile var meId: String? = null
     private fun q(vararg p: Pair<String, String?>): String = p.filter { !it.second.isNullOrEmpty() }.joinToString("&") { "${it.first}=${Urls.seg(it.second!!)}" }.let { if (it.isEmpty()) "" else "?$it" }
@@ -59,7 +59,7 @@ class Repos(private val api: ApiClient, private val portal: PortalClient) {
         suspend fun index(search: String? = null, category: String? = null): List<Chat> {
             val out = ArrayList<Chat>()
             for (c in rawIndex(search, category)) { val main = TextFile.shadowMainId(c.name)
-                if (main == null) { out += c; continue }
+                if (main == null) { out += if (E2e.isMsg(c.teaser)) c.copy(teaser = E2e.LABEL) else c; continue }
                 shadowChats.getOrPut(main) { java.util.concurrent.ConcurrentHashMap.newKeySet() } += c.id
                 if (c.unread > 0) runCatching { markRead(c.id, emptyList()) } }
             return out
@@ -69,15 +69,41 @@ class Repos(private val api: ApiClient, private val portal: PortalClient) {
         suspend fun ensureShadow(mainId: String): String {
             val key = mainId.lowercase(); shadowChats[key]?.firstOrNull()?.let { return it }
             refreshShadows(); shadowChats[key]?.firstOrNull()?.let { return it }
-            val me = meId?.lowercase()
-            val rec = info(mainId).arr("recipients", "members", "participants", "users").mapNotNull { x ->
-                val (k, t) = (x.raw as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.let(::parseRecord) ?: (x.str("key", "id", "userId").orEmpty() to x.str("text", "displayName", "name").orEmpty())
-                if (k.isBlank() || (me != null && k.lowercase().endsWith(me))) null else if (t.isBlank()) k else "$k=$t" }
+            val rec = otherRecipients(mainId)
             require(rec.isNotEmpty()) { "Keine Teilnehmenden gefunden" }
             val id = create(TextFile.shadowName(mainId), rec, reuse = false, authorsLimited = false) ?: error("Zusatz-Chat nicht erstellt")
             shadowChats.getOrPut(key) { java.util.concurrent.ConcurrentHashMap.newKeySet() } += id
             return id
         }
+        /** Teilnehmende des Chats ohne mich, im Serverformat `key=Anzeigename`. */
+        private suspend fun otherRecipients(chatId: String): List<String> { val me = meId?.lowercase()
+            return info(chatId).arr("recipients", "members", "participants", "users").mapNotNull { x ->
+                val (k, t) = (x.raw as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.let(::parseRecord) ?: (x.str("key", "id", "userId").orEmpty() to x.str("text", "displayName", "name").orEmpty())
+                if (k.isBlank() || (me != null && k.lowercase().endsWith(me))) null else if (t.isBlank()) k else "$k=$t" } }
+
+        // ---- Ende-zu-Ende-Verschlüsselung (nur 1:1-Chats), Protokoll siehe docs/e2e.md ----
+        private val peerCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>(); private val lastShadowRefresh = java.util.concurrent.ConcurrentHashMap<String, Long>()
+        /** true, wenn der Chat genau eine weitere Person (kein Gruppen-Eintrag) enthält. */
+        suspend fun e2eAvailable(chatId: String): Boolean { if (e2e == null) return false
+            return peerCache.getOrPut(chatId.lowercase()) { runCatching { otherRecipients(chatId).let { it.size == 1 && it[0].startsWith("U:USER:", true) } }.getOrDefault(false) } }
+        private fun decMsg(chatId: String, m: Message): Message { val st = e2e ?: return m; var r = m
+            if (E2e.isMsg(r.content)) { val p = st.decrypt(chatId, r.content); r = r.copy(content = p ?: "🔒 Nachricht kann nicht entschlüsselt werden (Schlüssel fehlt).", enc = if (p != null) 1 else 2) }
+            if (E2e.isMsg(r.replyContent)) r = r.copy(replyContent = st.decrypt(chatId, r.replyContent!!) ?: E2e.LABEL)
+            return r }
+        private suspend fun e2ePublish(chatId: String, flag: Boolean) { val st = e2e ?: return; send(ensureShadow(chatId), E2e.keyMsg(st.identity.pub, flag)) }
+        /** Ankündigung des Gegenübers im Hilfs-Chat auswerten (beim Öffnen des Chats und regelmäßig). */
+        suspend fun e2eSync(chatId: String) { val st = e2e ?: return; if (!e2eAvailable(chatId)) return
+            val k = chatId.lowercase(); var sid = shadowChats[k]?.firstOrNull()
+            if (sid == null && System.currentTimeMillis() - (lastShadowRefresh[k] ?: 0) > 60_000) { lastShadowRefresh[k] = System.currentTimeMillis(); refreshShadows(); sid = shadowChats[k]?.firstOrNull() }
+            if (sid == null) { if (!st.state(chatId).want) return; sid = ensureShadow(chatId) }
+            val ann = items(sid, 1, 10).firstNotNullOfOrNull { m -> if (m.own == true) null else E2e.parseKey(m.content)?.let { m.id to it } } ?: return
+            if (st.onPeerAnnounce(chatId, ann.second, ann.first)) e2ePublish(chatId, true) }
+        suspend fun e2eEnable(chatId: String) { val st = e2e ?: return; require(e2eAvailable(chatId)) { "Verschlüsselung gibt es nur in Chats mit genau einer weiteren Person." }
+            st.update(chatId) { it.copy(want = true) }; e2ePublish(chatId, true); e2eSync(chatId) }
+        suspend fun e2eDisable(chatId: String) { val st = e2e ?: return; st.update(chatId) { it.copy(want = false) }; runCatching { e2ePublish(chatId, false) } }
+        /** Neuen/geänderten Schlüssel des Gegenübers akzeptieren und selbst zusagen. */
+        suspend fun e2eAcceptPending(chatId: String) { val st = e2e ?: return; val p = st.pending.value[chatId.lowercase()] ?: return; st.accept(chatId, p.pub, p.annId); e2ePublish(chatId, true) }
+
         suspend fun categories(): List<IdName> = J.list(api.get(api.scoped("Messenger/Categories"))).map { it.toIdName() }
         /** [recipients] im Serverformat `key=Anzeigename` (wie die Original-App), z. B. `U:USER:{id}=Max Muster`. */
         suspend fun create(name: String?, recipients: List<String>, reuse: Boolean = true, authorsLimited: Boolean = false): String? {
@@ -95,12 +121,16 @@ class Repos(private val api: ApiClient, private val portal: PortalClient) {
         suspend fun chat(id: String): Chat = J(api.get(api.scoped("Messenger/Chat/${seg(id)}"))).toChat()
         suspend fun deleteChat(id: String) { api.delete(api.scoped("Messenger/Chat/${seg(id)}")) }
         suspend fun info(id: String): J = J(api.get(api.scoped("Messenger/Chat/${seg(id)}/Info")))
-        suspend fun items(id: String, page: Int = 1, size: Int = 30): List<Message> = J.list(api.get(api.scoped("Messenger/Chat/${seg(id)}/Items?page=$page&pagesize=$size"))).map { it.toMessage(meId) }
-        suspend fun before(id: String, msgId: String): List<Message> = J.list(api.get(api.scoped("Messenger/Chat/${seg(id)}/ItemsBefore/${seg(msgId)}"))).map { it.toMessage(meId) }
-        suspend fun after(id: String, msgId: String): List<Message> = J.list(api.get(api.scoped("Messenger/Chat/${seg(id)}/ItemsAfter/${seg(msgId)}?maxitems=1000"))).map { it.toMessage(meId) }
+        suspend fun items(id: String, page: Int = 1, size: Int = 30): List<Message> = J.list(api.get(api.scoped("Messenger/Chat/${seg(id)}/Items?page=$page&pagesize=$size"))).map { decMsg(id, it.toMessage(meId)) }
+        suspend fun before(id: String, msgId: String): List<Message> = J.list(api.get(api.scoped("Messenger/Chat/${seg(id)}/ItemsBefore/${seg(msgId)}"))).map { decMsg(id, it.toMessage(meId)) }
+        suspend fun after(id: String, msgId: String): List<Message> = J.list(api.get(api.scoped("Messenger/Chat/${seg(id)}/ItemsAfter/${seg(msgId)}?maxitems=1000"))).map { decMsg(id, it.toMessage(meId)) }
         /** `tempId` nur mitsenden, wenn vorher eine Datei per [upload] hochgeladen wurde (wie die Original-App). */
-        suspend fun send(chatId: String, content: String, tempId: String? = null, replyTo: String? = null): Message =
-            J(api.post(api.scoped("Messenger/Chat/${seg(chatId)}/Create"), buildJsonObject { put("content", content); tempId?.let { put("tempId", it) }; replyTo?.let { put("replyToMessageId", it) } })).toMessage(meId)
+        suspend fun send(chatId: String, content: String, tempId: String? = null, replyTo: String? = null): Message {
+            var body = content; val st = e2e
+            if (st != null && content.isNotEmpty()) { val s = st.state(chatId)
+                if (s.want && st.pending.value[chatId.lowercase()]?.changed == true) error("Der Schlüssel deines Gegenübers hat sich geändert – bitte zuerst in den Verschlüsselungs-Details prüfen.")
+                if (s.on) body = st.encrypt(chatId, content) }
+            return decMsg(chatId, J(api.post(api.scoped("Messenger/Chat/${seg(chatId)}/Create"), buildJsonObject { put("content", body); tempId?.let { put("tempId", it) }; replyTo?.let { put("replyToMessageId", it) } })).toMessage(meId)) }
         suspend fun upload(chatId: String, tempId: String, bytes: ByteArray, mime: String, name: String) { api.upload(api.scoped("Messenger/Chat/${seg(chatId)}/Upload/${seg(tempId)}"), bytes, mime, name) }
         suspend fun forward(chatId: String, messageId: String): Message = J(api.post(api.scoped("Messenger/Chat/${seg(chatId)}/Forward"), JsonPrimitive(messageId))).toMessage()
         suspend fun delete(chatId: String, ids: List<String>) { api.post(api.scoped("Messenger/Chat/${seg(chatId)}/Delete"), buildJsonObject { put("ids", JsonArray(ids.map { JsonPrimitive(it) })) }) }

@@ -206,6 +206,11 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
     var find by remember { mutableStateOf(false) }; var query by remember { mutableStateOf("") }; var menu by remember { mutableStateOf(false) }
     fun toast(t: String) { scope.launch { snack.showSnackbar(t) } }
     val c = (chat.state as? UiState.Ready)?.data
+    // Ende-zu-Ende-Verschlüsselung (nur 1:1-Chats): Schlüsselaustausch im Hilfs-Chat, siehe docs/e2e.md
+    val e2s = app.e2e; val e2ver by e2s.version.collectAsState(); val e2pend by e2s.pending.collectAsState(); var e2ok by remember(chatId) { mutableStateOf(false) }; var e2dlg by remember { mutableStateOf(false) }
+    val e2st = remember(e2ver, chatId) { e2s.state(chatId) }; val e2pending = e2pend[chatId.lowercase()]
+    LaunchedEffect(chatId) { e2ok = runCatching { app.repos.messenger.e2eAvailable(chatId) }.getOrDefault(false); if (e2ok) while (isActive) { runCatching { app.repos.messenger.e2eSync(chatId) }; delay(12_000) } }
+    LaunchedEffect(e2st.on, e2st.cur) { if (e2ok && e2st.cur != null) ctl.loadInitial() }
 
     // Aktualisierung alle 15 s, solange der Chat sichtbar ist (die Web-App nutzt dasselbe Verfahren), plus SignalR-Ereignis, falls verfügbar
     LaunchedEffect(chatId) { while (isActive) { delay(15_000); ctl.refresh() } }
@@ -265,9 +270,10 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
                     navigationIcon = { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück") } },
                     title = { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.clickable { showInfo = true }) {
                         PersonAvatar(c?.name ?: "Chat", size = 40.dp, key = chatId); Column { Text(c?.name ?: "Chat", maxLines = 1, style = MaterialTheme.typography.titleMedium)
-                            val sub = when { c?.canPost == false -> "Schreiben nicht erlaubt"; c?.isOwner == true -> "Du bist Besitzer"; else -> c?.categoryName }
+                            val sub = when { e2st.on -> "🔒 Ende-zu-Ende verschlüsselt"; c?.canPost == false -> "Schreiben nicht erlaubt"; c?.isOwner == true -> "Du bist Besitzer"; else -> c?.categoryName }
                             if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1) } } },
                     actions = {
+                        if (e2ok) IconButton({ e2dlg = true }) { Icon(if (e2st.on) Icons.Rounded.Lock else Icons.Rounded.LockOpen, "Verschlüsselung", tint = if (e2st.on) cs.primary else cs.onSurfaceVariant) }
                         IconButton({ find = !find; if (!find) query = "" }) { Icon(Icons.Rounded.Search, "Im Verlauf suchen") }
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Weitere Optionen") }
                         DropdownMenu(menu, { menu = false }) {
@@ -280,6 +286,7 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
                         } },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.surfaceContainer),
                 )
+                if (e2ok) E2eBanner(c?.name ?: "Dein Gegenüber", e2st, e2pending, { scope.launch { runCatching { app.repos.messenger.e2eAcceptPending(chatId) }.onFailure { toast(it.message ?: "Fehler") } } }, { e2s.decline(chatId) }, { e2dlg = true })
                 if (find) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), placeholder = { Text("In diesem Chat suchen …") }, singleLine = true, shape = CircleShape, leadingIcon = { Icon(Icons.Rounded.Search, null) },
                     trailingIcon = { if (query.isNotEmpty()) Text("${rows.count { it is Row.Msg }} Treffer", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.labelMedium) })
             }
@@ -344,6 +351,8 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
         title = { Text("Datei als Text senden?") }, text = { Text("„${Urls.safeFileName(name)}“ (${bytes.size / 1024 + 1} KB) wird in ${parts.size} Teil${if (parts.size == 1) "" else "e"} zerlegt und über einen Hilfs-Chat mit denselben Teilnehmenden übertragen. In diesem Chat erscheint nur ein Verweis; andere müssen die Datei bewusst laden. Experimentell: Nutzer der Original-App sehen den Hilfs-Chat und unleserlichen Text.") }) }
     deleteFileFor?.let { m -> val r = TextFile.parseRef(m.content); val p = TextFile.parse(m.content)
         ConfirmDialog("Ganze Datei löschen?", "Alle Teile der Datei und der Verweis werden gelöscht, soweit du dazu berechtigt bist.", "Löschen", { ctl.deleteFile(r?.id ?: p!!.id, r?.total ?: p!!.total, m, ::toast) }, { deleteFileFor = null }, destructive = true) }
+    if (e2dlg) E2eDialog(c?.name ?: "Chat", chatId, e2st, e2s.safetyNumber(chatId), e2s.fingerprint, { e2dlg = false },
+        { on -> scope.launch { runCatching { if (on) app.repos.messenger.e2eEnable(chatId) else app.repos.messenger.e2eDisable(chatId) }.onFailure { toast(it.message ?: "Fehler") } } }, { v -> e2s.update(chatId) { it.copy(verified = v) } })
     deleteFor?.let { m -> ConfirmDialog("Nachricht löschen?", "Die Nachricht wird gelöscht, soweit du dazu berechtigt bist.", "Löschen", { ctl.delete(listOf(m.id), ::toast) }, { deleteFor = null }, destructive = true) }
     fullText?.let { t -> val chunks = remember(t) { t.chunked(1500) }
         ModalBottomSheet({ fullText = null }) { androidx.compose.foundation.text.selection.SelectionContainer { LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp)) { items(chunks.size) { Text(chunks[it], style = MaterialTheme.typography.bodyLarge) } } } } }
@@ -473,7 +482,7 @@ private fun linkify(text: String, hl: String, linkColor: Color, hlColor: Color) 
                     if (long) TextButton(onFull, contentPadding = PaddingValues(0.dp)) { Text("Ganze Nachricht lesen") }
                 }
                 if (r.last) Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (m.failed) "Senden fehlgeschlagen – tippen zum Wiederholen" else Dates.parse(m.at)?.let { Dates.time(it) }.orEmpty(), style = MaterialTheme.typography.labelSmall, color = if (m.failed) cs.error else cs.onSurfaceVariant)
+                    Text(if (m.failed) "Senden fehlgeschlagen – tippen zum Wiederholen" else (if (m.enc == 1) "🔒 " else if (m.enc == 2) "⚠ " else "") + Dates.parse(m.at)?.let { Dates.time(it) }.orEmpty(), style = MaterialTheme.typography.labelSmall, color = if (m.failed) cs.error else cs.onSurfaceVariant)
                     if (own) Icon(if (m.failed) Icons.Rounded.ErrorOutline else if (m.pending) Icons.Rounded.Schedule else Icons.Rounded.DoneAll, null, Modifier.padding(start = 4.dp).size(14.dp), tint = if (m.failed) cs.error else cs.onSurfaceVariant)
                 }
             }
@@ -483,4 +492,37 @@ private fun linkify(text: String, hl: String, linkColor: Color, hlColor: Color) 
             }
         }
     }
+}
+
+
+@Composable private fun E2eBanner(name: String, st: E2eStore.ChatState, pending: E2eStore.Pending?, onAccept: () -> Unit, onDecline: () -> Unit, onDetails: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val text = when {
+        pending?.changed == true -> "⚠ Der Schlüssel von $name hat sich geändert. Prüfe die Sicherheitsnummer, bevor du weiter verschlüsselt schreibst."
+        pending != null -> "$name möchte Ende-zu-Ende verschlüsselt schreiben."
+        st.want && !st.peerWants -> "Warte darauf, dass $name die Verschlüsselung aktiviert. Bis dahin werden Nachrichten unverschlüsselt gesendet."
+        !st.want && st.peerWants && st.cur != null -> "$name hat die Verschlüsselung aktiviert. Deine Nachrichten werden unverschlüsselt gesendet."
+        else -> return
+    }
+    Column(Modifier.fillMaxWidth().background(if (pending?.changed == true) cs.errorContainer else cs.secondaryContainer).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(text, style = MaterialTheme.typography.bodySmall, color = if (pending?.changed == true) cs.onErrorContainer else cs.onSecondaryContainer)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (pending != null) { TextButton(onAccept) { Text(if (pending.changed) "Neuen Schlüssel akzeptieren" else "Aktivieren") }; TextButton(onDecline) { Text("Ablehnen") } }
+            TextButton(onDetails) { Text("Details") }
+        }
+    }
+}
+
+@Composable private fun E2eDialog(name: String, chatId: String, st: E2eStore.ChatState, safety: String?, myFp: String, onClose: () -> Unit, onToggle: (Boolean) -> Unit, onVerified: (Boolean) -> Unit) {
+    AlertDialog(onDismissRequest = onClose, confirmButton = { TextButton(onClose) { Text("Schließen") } }, icon = { Icon(Icons.Rounded.Lock, null) }, title = { Text("Verschlüsselung") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(when { st.on -> "Aktiv: Deine Textnachrichten an $name sind Ende-zu-Ende verschlüsselt."; st.want -> "Angefordert – $name hat noch nicht zugestimmt (nutzt $name diese App oder die Web-App mit Verschlüsselung?)."; else -> "Aus. Wenn du sie einschaltest und $name dieselbe Funktion nutzt, wird automatisch umgestellt." }, style = MaterialTheme.typography.bodyMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) { Text("Verschlüsselt schreiben", Modifier.weight(1f)); Switch(st.want, onToggle) }
+            if (safety != null) { Text("Sicherheitsnummer", style = MaterialTheme.typography.titleSmall); Text(safety, style = MaterialTheme.typography.titleMedium, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                Text("Vergleicht diese Nummer mit $name über einen anderen Weg (persönlich, Telefon). Stimmt sie überein, kann niemand dazwischen sitzen.", style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically) { Text("Als geprüft markieren", Modifier.weight(1f)); Switch(st.verified, onVerified) } }
+            Text("Dein Schlüssel: $myFp", style = MaterialTheme.typography.labelSmall)
+            Text("Verschlüsselt werden nur Textnachrichten. Anhänge und „Dateien als Text“ bleiben unverschlüsselt. Der Absender und die Länge einer Nachricht bleiben sichtbar.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    })
 }
