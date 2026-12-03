@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
 /** Ziel des Android-Teilen-Menüs: Text/Dateien an einen oder mehrere Chats senden (Dateien erst hochladen, dann Nachricht mit tempId). */
 @Composable
 fun ShareScreen(text: String?, uris: List<Uri>, nav: NavHostController) {
-    val app = LocalApp.current; val ctx = LocalContext.current; val scope = rememberCoroutineScope(); val gen by app.session.generation.collectAsState()
+    val app = LocalApp.current; val ctx = LocalContext.current; val scope = rememberSafeScope(); val gen by app.session.generation.collectAsState()
     val chats = rememberLoader(gen) { app.repos.messenger.index().filter { it.canPost } }
     var picked by remember { mutableStateOf(setOf<String>()) }; var caption by remember { mutableStateOf(text.orEmpty()) }
     var busy by remember { mutableStateOf(false) }; val snack = remember { SnackbarHostState() }

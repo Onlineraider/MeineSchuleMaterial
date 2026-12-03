@@ -34,7 +34,7 @@ import java.time.LocalDate
 fun SubjectScreen(name: String, studentId: String?, nav: NavHostController) {
     val app = LocalApp.current; val school by app.session.school.collectAsState(); val gen by app.session.generation.collectAsState()
     val sid = studentId ?: school?.students?.firstOrNull()?.id
-    val ov by app.prefs.subjectOv.collectAsState(); val ctx = LocalContext.current; val scope = rememberCoroutineScope()
+    val ov by app.prefs.subjectOv.collectAsState(); val ctx = LocalContext.current; val scope = rememberSafeScope()
     var detail by remember { mutableStateOf<HipRow?>(null) }; var adjust by remember { mutableStateOf(false) }
     if (sid == null) { PageScaffold(name, null, { nav.popBackStack() }) { pad -> EmptyState(Icons.Rounded.School, "Kein Schüler", "Für diese Ansicht wird ein Schülerkonto benötigt.", Modifier.padding(top = pad.calculateTopPadding())) }; return }
 

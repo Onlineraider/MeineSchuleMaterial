@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun StudentScreen(id: String, nav: androidx.navigation.NavHostController) {
     val onBack = { nav.popBackStack(); Unit }
-    val app = LocalApp.current; val ctx = LocalContext.current; val scope = rememberCoroutineScope(); val gen by app.session.generation.collectAsState()
+    val app = LocalApp.current; val ctx = LocalContext.current; val scope = rememberSafeScope(); val gen by app.session.generation.collectAsState()
     val school by app.session.school.collectAsState()
     val info = rememberLoader(gen, id) { app.repos.school.student(id) }
     val snack = remember { SnackbarHostState() }

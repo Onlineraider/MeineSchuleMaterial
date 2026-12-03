@@ -77,8 +77,11 @@ class Loader<T>(private val scope: CoroutineScope, private val load: suspend () 
     fun update(f: (T) -> T) { (state as? UiState.Ready<T>)?.let { state = UiState.Ready(f(it.data)) } }
 }
 
+/** Wie rememberCoroutineScope, aber nicht abgefangene Fehler in launch { } lassen die App nicht mehr abstürzen: sie werden protokolliert. */
+@Composable fun rememberSafeScope(): kotlinx.coroutines.CoroutineScope = rememberCoroutineScope { kotlinx.coroutines.CoroutineExceptionHandler { _, e -> if (e !is kotlinx.coroutines.CancellationException) android.util.Log.e("MSD", "Unbehandelter Fehler in Coroutine", e) } }
+
 @Composable fun <T> rememberLoader(vararg keys: Any?, load: suspend () -> T): Loader<T> {
-    val scope = rememberCoroutineScope()
+    val scope = rememberSafeScope()
     return remember(*keys) { Loader(scope, load) }
 }
 
@@ -240,7 +243,7 @@ fun LazyListScope.groupedItems(count: Int, item: @Composable (Int) -> Unit) { it
 /** Bild groß ansehen (Doppeltipp/Zwei-Finger-Zoom, Tippen außerhalb schließt) – mit „Speichern“ und „In anderer App öffnen“. */
 @Composable fun ImageZoomDialog(url: String, name: String, onDismiss: () -> Unit) {
     var scale by remember { mutableFloatStateOf(1f) }; var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    val app = app.meineschule.expressive.LocalApp.current; val ctx = LocalContext.current; val scope = rememberCoroutineScope()
+    val app = app.meineschule.expressive.LocalApp.current; val ctx = LocalContext.current; val scope = rememberSafeScope()
     val fileName = if (name.substringAfterLast('.', "").length in 2..4) name else "$name.jpg"
     fun act(save: Boolean) { scope.launch { try { val b = app.api.bytes(url); if (save) android.widget.Toast.makeText(ctx, Files.save(ctx, b, fileName), android.widget.Toast.LENGTH_SHORT).show() else Files.open(ctx, b, fileName) } catch (e: Throwable) { android.widget.Toast.makeText(ctx, "Das hat nicht geklappt", android.widget.Toast.LENGTH_SHORT).show() } } }
     androidx.compose.ui.window.Dialog(onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {

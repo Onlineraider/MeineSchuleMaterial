@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
 /** Profil und Schulwechsel. Beim Wechsel werden alle schulbezogenen Daten verworfen (Session.generation), bevor neue geladen werden. */
 @Composable
 fun ProfileScreen(nav: NavHostController) {
-    val app = LocalApp.current; val scope = rememberCoroutineScope()
+    val app = LocalApp.current; val scope = rememberSafeScope()
     val profile by app.session.profile.collectAsState(); val tag by app.session.tag.collectAsState(); val school by app.session.school.collectAsState()
     var switching by remember { mutableStateOf<String?>(null) }; var confirm by remember { mutableStateOf<String?>(null) }
     val snack = remember { SnackbarHostState() }

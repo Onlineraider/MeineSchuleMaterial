@@ -1,5 +1,6 @@
 package app.meineschule.expressive.data
 
+import kotlinx.coroutines.async
 import app.meineschule.expressive.core.*
 import app.meineschule.expressive.net.ApiClient
 import app.meineschule.expressive.net.PortalClient
@@ -151,6 +152,12 @@ class Repos(private val api: ApiClient, private val portal: PortalClient, val e2
     inner class MediaRepo {
         suspend fun categories(): List<IdName> = J.list(api.get(api.scoped("Media/Categories"))).map { it.toIdName() }
         suspend fun index(filters: Map<String, String> = emptyMap()): List<MediaItem> = J.list(api.get(api.scoped("Media/Index${q(*filters.toList().toTypedArray())}"))).map { it.toMedia() }
+        /** „Alle“: ohne Filter liefert der Server nicht zuverlässig alle Beiträge → Vereinigung aus ungefiltert und jeder Kategorie (parallel), neueste zuerst. */
+        suspend fun indexAll(categoryIds: List<String>): List<MediaItem> = kotlinx.coroutines.coroutineScope {
+            val base = async { runCatching { index() } }; val per = categoryIds.map { c -> async { runCatching { index(mapOf("category" to c)) } } }
+            val results = listOf(base.await()) + per.map { it.await() }
+            if (results.all { it.isFailure }) throw results.first().exceptionOrNull()!!
+            results.flatMap { it.getOrDefault(emptyList()) }.distinctBy { it.id }.sortedByDescending { it.from ?: it.created ?: "" } }
         suspend fun detail(id: String, lang: String?): MediaItem = J(api.get(api.scoped("Media/Detail/${seg(id)}${q("lang" to lang)}"))).toMedia()
         suspend fun confirm(id: String) { api.post(api.scoped("Media/Confirm/${seg(id)}"), buildJsonObject {}) }
         suspend fun toggleLike(id: String) { api.post(api.scoped("Media/ToggleLike/${seg(id)}"), buildJsonObject {}) }

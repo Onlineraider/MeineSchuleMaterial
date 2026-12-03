@@ -140,7 +140,7 @@ fun HomeScreen(nav: NavHostController) {
 }
 
 @Composable private fun SchoolChips() {
-    val app = LocalApp.current; val scope = rememberCoroutineScope(); val profile by app.session.profile.collectAsState(); val tag by app.session.tag.collectAsState()
+    val app = LocalApp.current; val scope = rememberSafeScope(); val profile by app.session.profile.collectAsState(); val tag by app.session.tag.collectAsState()
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(profile?.schools ?: emptyList()) { s -> FilterChip(selected = s.tag == tag, onClick = { scope.launch { app.session.switchSchool(s.tag) } }, label = { Text(s.name) }, leadingIcon = { Icon(Icons.Rounded.School, null, Modifier.size(18.dp)) }) }
     }

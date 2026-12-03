@@ -51,7 +51,7 @@ private fun fields(root: kotlinx.serialization.json.JsonElement?): List<QuotaFie
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StorageScreen(nav: NavHostController) {
-    val app = LocalApp.current; val ctx = LocalContext.current; val scope = rememberCoroutineScope(); val cs = MaterialTheme.colorScheme
+    val app = LocalApp.current; val ctx = LocalContext.current; val scope = rememberSafeScope(); val cs = MaterialTheme.colorScheme
     val gen by app.session.generation.collectAsState()
     var quota by remember { mutableStateOf<List<QuotaField>?>(null) }; var quotaErr by remember { mutableStateOf<String?>(null) }
     var sent by remember { mutableStateOf<List<Sent>>(emptyList()) }; var done by remember { mutableStateOf(0) }; var total by remember { mutableStateOf(0) }; var scanning by remember { mutableStateOf(true) }

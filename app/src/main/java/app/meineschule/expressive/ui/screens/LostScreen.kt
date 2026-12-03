@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
 /** Fundsachen: „Gefunden“ und „Vermisst“. Anlegen nur mit canCreateLostAndFound, Bearbeiten/Löschen nur mit canEdit (Server ist maßgeblich). */
 @Composable
 fun LostScreen(onBack: () -> Unit) {
-    val app = LocalApp.current; val scope = rememberCoroutineScope(); val gen by app.session.generation.collectAsState()
+    val app = LocalApp.current; val scope = rememberSafeScope(); val gen by app.session.generation.collectAsState()
     val school by app.session.school.collectAsState()
     val items = rememberLoader(gen) { app.repos.lost.index() }
     var tab by remember { mutableIntStateOf(0) }; var editing by remember { mutableStateOf<LostItem?>(null) }; var creating by remember { mutableStateOf(false) }
@@ -85,7 +85,7 @@ fun LostScreen(onBack: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun LostEditor(edit: LostItem?, onDismiss: () -> Unit, onDone: () -> Unit) {
-    val app = LocalApp.current; val ctx = LocalContext.current; val scope = rememberCoroutineScope()
+    val app = LocalApp.current; val ctx = LocalContext.current; val scope = rememberSafeScope()
     var name by remember { mutableStateOf(edit?.name.orEmpty()) }; var location by remember { mutableStateOf(edit?.location.orEmpty()) }; var text by remember { mutableStateOf(edit?.text.orEmpty()) }
     var found by remember { mutableStateOf(edit?.found ?: true) }; var active by remember { mutableStateOf(edit?.isActive ?: true) }
     var photo by remember { mutableStateOf<Triple<ByteArray, String, String>?>(null) }; var busy by remember { mutableStateOf(false) }; var err by remember { mutableStateOf<String?>(null) }

@@ -38,7 +38,7 @@ import kotlinx.coroutines.launch
 /** Zweistufiger Login: Zugangsdaten → (nur bei `twoFactorNeeded`) 2FA-Code. „Angemeldet bleiben“ ist ausdrücklich, nie vorausgewählt. */
 @Composable
 fun LoginScreen(sessionExpired: Boolean) {
-    val app = LocalApp.current; val scope = rememberCoroutineScope(); val cs = MaterialTheme.colorScheme
+    val app = LocalApp.current; val scope = rememberSafeScope(); val cs = MaterialTheme.colorScheme
     var user by remember { mutableStateOf("") }; var pass by remember { mutableStateOf("") }; var code by remember { mutableStateOf("") }
     var showPass by remember { mutableStateOf(false) }; var stayLoggedIn by remember { mutableStateOf(false) } // NIE vorausgewählt
     var step2 by remember { mutableStateOf(false) }; var loading by remember { mutableStateOf(false) }; var error by remember { mutableStateOf<ApiException?>(null) }

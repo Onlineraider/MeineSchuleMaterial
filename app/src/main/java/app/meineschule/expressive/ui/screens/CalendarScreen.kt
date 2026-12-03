@@ -39,7 +39,7 @@ private fun CalendarEvent.on(d: LocalDate) = days()?.let { d >= it.start && d <=
 
 @Composable
 fun CalendarScreen() {
-    val app = LocalApp.current; val scope = rememberCoroutineScope(); val cs = MaterialTheme.colorScheme
+    val app = LocalApp.current; val scope = rememberSafeScope(); val cs = MaterialTheme.colorScheme
     val gen by app.session.generation.collectAsState(); val school by app.session.school.collectAsState()
     val loader = rememberLoader(gen) { app.repos.calendar.index() }
     var month by remember { mutableStateOf(YearMonth.now()) }; var selected by remember { mutableStateOf(LocalDate.now()) }
@@ -175,7 +175,7 @@ private class SelAnim(val bg: androidx.compose.ui.graphics.Color, val fg: androi
 }
 
 @Composable private fun EventSheet(e: CalendarEvent, langs: List<app.meineschule.expressive.data.Language>, onDismiss: () -> Unit, onConfirmed: () -> Unit) {
-    val app = LocalApp.current; val scope = rememberCoroutineScope(); val cs = MaterialTheme.colorScheme
+    val app = LocalApp.current; val scope = rememberSafeScope(); val cs = MaterialTheme.colorScheme
     val uiLang by app.prefs.language.collectAsState(); val lang = app.prefs.translation(langs, uiLang); var busy by remember { mutableStateOf(false) }; var err by remember { mutableStateOf<String?>(null) }
     val detail = rememberLoader(e.id, lang) { app.repos.calendar.detail(e.id, lang) }
     val catchUp = rememberLoader(e.id) { runCatching { app.subjects.forEvent(e) }.getOrNull() }

@@ -42,7 +42,7 @@ fun AppRoot(locked: Boolean, onUnlock: () -> Unit) {
 
 /** Lädt Profil/Schule nach Login/Neustart, startet SignalR und lokale Benachrichtigungen. */
 @Composable private fun SignedInHost() {
-    val app = LocalApp.current; val scope = rememberCoroutineScope()
+    val app = LocalApp.current; val scope = rememberSafeScope()
     val profile by app.session.profile.collectAsState()
     var error by remember { mutableStateOf<app.meineschule.expressive.core.ApiException?>(null) }
     var attempt by remember { mutableIntStateOf(0) }

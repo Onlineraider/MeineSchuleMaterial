@@ -25,7 +25,7 @@ import java.time.LocalDate
 
 @Composable
 fun CareScreen(onBack: () -> Unit) {
-    val app = LocalApp.current; val scope = rememberCoroutineScope(); val cs = MaterialTheme.colorScheme; val gen by app.session.generation.collectAsState()
+    val app = LocalApp.current; val scope = rememberSafeScope(); val cs = MaterialTheme.colorScheme; val gen by app.session.generation.collectAsState()
     val index = rememberLoader(gen) { app.repos.care.index() }
     var date by remember { mutableStateOf(LocalDate.now()) }; var idx by remember { mutableIntStateOf(0) }; var showPicker by remember { mutableStateOf(false) }
     val entries = rememberLoader(gen, date) { app.repos.care.byDate(date) }
@@ -50,7 +50,7 @@ fun CareScreen(onBack: () -> Unit) {
 }
 
 @Composable private fun CareEditor(ix: CareIndex, student: Student, date: LocalDate, current: CareEntry?, onSaved: () -> Unit, onDeleted: () -> Unit, onError: (String) -> Unit) {
-    val app = LocalApp.current; val scope = rememberCoroutineScope(); val cs = MaterialTheme.colorScheme
+    val app = LocalApp.current; val scope = rememberSafeScope(); val cs = MaterialTheme.colorScheme
     var option by remember(current, date) { mutableStateOf(current?.optionId) }; var memo by remember(current, date) { mutableStateOf(current?.memo.orEmpty()) }; var future by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }; var confirmDelete by remember { mutableStateOf(false) }
     val canEdit = current?.canEdit != false

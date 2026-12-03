@@ -26,7 +26,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 
 @Composable internal fun AbsenceForm(student: Student, index: Loader<AbsenceIndex>, edit: AbsenceReport?, onDismiss: () -> Unit, onSaved: () -> Unit, onDelete: () -> Unit) {
-    val app = LocalApp.current; val scope = rememberCoroutineScope(); val ctx = LocalContext.current; val cs = MaterialTheme.colorScheme
+    val app = LocalApp.current; val scope = rememberSafeScope(); val ctx = LocalContext.current; val cs = MaterialTheme.colorScheme
     val data = (index.state as? UiState.Ready)?.data
     var cat by remember { mutableStateOf(edit?.categoryId ?: data?.categories?.firstOrNull()?.id) }
     var from by remember { mutableStateOf(Dates.date(edit?.from) ?: LocalDate.now()) }; var to by remember { mutableStateOf(Dates.date(edit?.to) ?: from) }

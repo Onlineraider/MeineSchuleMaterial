@@ -38,7 +38,7 @@ fun ProtocolsScreen(nav: NavHostController) {
 
 @Composable
 fun ProtocolDetailScreen(id: String, onBack: () -> Unit) {
-    val app = LocalApp.current; val ctx = LocalContext.current; val scope = rememberCoroutineScope(); val gen by app.session.generation.collectAsState()
+    val app = LocalApp.current; val ctx = LocalContext.current; val scope = rememberSafeScope(); val gen by app.session.generation.collectAsState()
     val detail = rememberLoader(gen, id) { app.repos.protocols.detail(id) }
     val snack = remember { SnackbarHostState() }
     val title = (detail.state as? UiState.Ready)?.data?.item?.title ?: "Protokoll"

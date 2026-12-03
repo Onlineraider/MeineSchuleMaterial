@@ -39,7 +39,7 @@ fun HipScreen(onBack: () -> Unit) {
     val cats = (absIndex.state as? UiState.Ready)?.data?.categories.orEmpty()
     var editing by remember { mutableStateOf<AbsenceReport?>(null) }; var creating by remember { mutableStateOf(false) }; var deleting by remember { mutableStateOf<AbsenceReport?>(null) }
     var detail by remember { mutableStateOf<HipRow?>(null) }
-    val snack = remember { SnackbarHostState() }; val scope = rememberCoroutineScope()
+    val snack = remember { SnackbarHostState() }; val scope = rememberSafeScope()
     val canReport = school?.canCreateAbsences == true && student != null
     PageScaffold(title = "Home.InfoPoint", subtitle = student?.name, onBack = onBack, snackbarHost = { SnackbarHost(snack) },
         floatingActionButton = { if (canReport && tab == HipClass.Abs) ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Rounded.Add, null) }, text = { Text("Abwesenheit melden") }, shape = MsdShapes.Fab) }) { pad ->

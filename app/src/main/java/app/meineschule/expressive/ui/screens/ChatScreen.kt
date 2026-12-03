@@ -194,7 +194,7 @@ private sealed interface Row { data class Day(val label: String) : Row; data cla
 
 @Composable
 fun ChatScreen(chatId: String, nav: NavHostController) {
-    val app = LocalApp.current; val scope = rememberCoroutineScope(); val ctx = LocalContext.current; val cs = MaterialTheme.colorScheme; val clip = LocalClipboardManager.current
+    val app = LocalApp.current; val scope = rememberSafeScope(); val ctx = LocalContext.current; val cs = MaterialTheme.colorScheme; val clip = LocalClipboardManager.current
     val me = app.session.profile.collectAsState().value?.userId
     val chat = rememberLoader(chatId) { app.repos.messenger.chat(chatId) }
     val ctl = remember(chatId) { ChatController(scope, app.repos, chatId, ctx.cacheDir).also { it.loadInitial() } }
@@ -458,7 +458,7 @@ private fun linkify(text: String, hl: String, linkColor: Color, hlColor: Color) 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable private fun Bubble(r: Row.Msg, chatId: String, query: String, onLong: () -> Unit, onRetry: () -> Unit, onReact: (String?) -> Unit, onMore: () -> Unit, onAuthor: () -> Unit, flash: Boolean = false, onQuote: () -> Unit = {}, onFull: () -> Unit = {}, tf: Triple<TextFile.Part, TextFile.State, Message>? = null, ref: TextFile.Ref? = null, refState: ChatController.RefState? = null, sending: Pair<Int, Int>? = null, onRef: () -> Unit = {}, onRestore: () -> Unit = {}) {
-    val cs = MaterialTheme.colorScheme; val m = r.m; val own = m.own == true; val ctx = LocalContext.current; val app = LocalApp.current; val scope = rememberCoroutineScope()
+    val cs = MaterialTheme.colorScheme; val m = r.m; val own = m.own == true; val ctx = LocalContext.current; val app = LocalApp.current; val scope = rememberSafeScope()
     var viewer by remember { mutableStateOf(false) }
     fun open() { val id = m.attachmentId ?: return; scope.launch { runCatching { Files.open(ctx, app.api.bytes(app.repos.messenger.downloadUrl(chatId, id)), m.attachmentName ?: "Anhang") } } }
     Row(Modifier.fillMaxWidth().padding(top = if (r.first) 8.dp else 2.dp), horizontalArrangement = if (own) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Bottom) {

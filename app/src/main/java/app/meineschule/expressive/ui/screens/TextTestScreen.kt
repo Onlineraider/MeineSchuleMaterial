@@ -25,7 +25,7 @@ private fun hex(s: String, max: Int = 10): String { val l = s.codePoints().toArr
 /** Findet heraus, welche Zeichen der Server unverändert durchlässt und wie lang eine Nachricht höchstens sein darf. Die Testnachrichten werden danach wieder gelöscht. */
 @Composable
 fun TextTestScreen(nav: NavHostController) {
-    val app = LocalApp.current; val scope = rememberCoroutineScope(); val cs = MaterialTheme.colorScheme
+    val app = LocalApp.current; val scope = rememberSafeScope(); val cs = MaterialTheme.colorScheme
     val gen by app.session.generation.collectAsState()
     var chats by remember { mutableStateOf<List<Chat>>(emptyList()) }; var chat by remember { mutableStateOf<Chat?>(null) }
     var busy by remember { mutableStateOf(false) }; val log = remember { mutableStateListOf<String>() }

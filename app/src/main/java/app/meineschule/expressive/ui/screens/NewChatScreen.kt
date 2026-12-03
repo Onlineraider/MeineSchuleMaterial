@@ -28,7 +28,7 @@ import kotlinx.serialization.json.JsonElement
  */
 @Composable
 fun NewChatScreen(nav: NavHostController, editId: String?, prefill: List<String>) {
-    val app = LocalApp.current; val scope = rememberCoroutineScope(); val cs = MaterialTheme.colorScheme; val contacts = app.contacts
+    val app = LocalApp.current; val scope = rememberSafeScope(); val cs = MaterialTheme.colorScheme; val contacts = app.contacts
     var name by remember { mutableStateOf("") }; var reuse by remember { mutableStateOf(prefill.isEmpty()) }; var limited by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(prefill.map { contacts.fill(it) }) }
     var authors by remember { mutableStateOf<List<JsonElement>>(emptyList()) }

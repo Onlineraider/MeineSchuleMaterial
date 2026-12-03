@@ -29,7 +29,7 @@ private enum class ChatFilter(val label: String) { All("Alle"), Pinned("Angeheft
 
 @Composable
 fun ChatsScreen(nav: NavHostController) {
-    val app = LocalApp.current; val scope = rememberCoroutineScope(); val cs = MaterialTheme.colorScheme
+    val app = LocalApp.current; val scope = rememberSafeScope(); val cs = MaterialTheme.colorScheme
     val gen by app.session.generation.collectAsState(); val school by app.session.school.collectAsState()
     var query by remember { mutableStateOf("") }; var debounced by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(ChatFilter.All) }; var category by remember { mutableStateOf<String?>(null) }

@@ -58,7 +58,7 @@ fun SettingsScreen(onBack: () -> Unit, nav: androidx.navigation.NavHostControlle
     val canBio = remember { BiometricManager.from(ctx).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL) == BiometricManager.BIOMETRIC_SUCCESS }
 
     val debug by app.prefs.debug.collectAsState(); var taps by remember { mutableIntStateOf(0) }; var lastTap by remember { mutableLongStateOf(0L) }
-    val scope = rememberCoroutineScope()
+    val scope = rememberSafeScope()
     PageScaffold("Einstellungen", null, onBack, snackbarHost = { SnackbarHost(snack) }, onTitleClick = {
         val now = System.currentTimeMillis(); taps = if (now - lastTap < 1500) taps + 1 else 1; lastTap = now
         if (taps >= 7) { taps = 0; app.prefs.setDebug(!debug); scope.launch { snack.showSnackbar(if (!debug) "Debug-Modus aktiviert" else "Debug-Modus beendet") } }

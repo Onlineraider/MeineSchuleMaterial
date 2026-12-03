@@ -36,7 +36,7 @@ fun MediaScreen(nav: NavHostController) {
     val app = LocalApp.current; val gen by app.session.generation.collectAsState()
     var category by remember { mutableStateOf<String?>(null) }; var q by remember { mutableStateOf("") }
     val cats = rememberLoader(gen) { app.repos.media.categories() }
-    val items = rememberLoader(gen, category) { app.repos.media.index(buildMap { category?.let { put("category", it) } }) }
+    val items = rememberLoader(gen, category) { if (category == null) app.repos.media.indexAll(runCatching { app.repos.media.categories() }.getOrDefault(emptyList()).map { it.id }) else app.repos.media.index(mapOf("category" to category!!)) }
     PageScaffold(title = "Medien", subtitle = "Beiträge deiner Schule", onBack = { nav.popBackStack() }) { pad ->
         Column(Modifier.padding(top = pad.calculateTopPadding())) {
             (cats.state as? UiState.Ready)?.data?.takeIf { it.isNotEmpty() }?.let { c -> Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -62,7 +62,7 @@ fun MediaScreen(nav: NavHostController) {
 
 @Composable
 fun MediaDetailScreen(id: String, onBack: () -> Unit) {
-    val app = LocalApp.current; val scope = rememberCoroutineScope(); val ctx = LocalContext.current; val cs = MaterialTheme.colorScheme; val school by app.session.school.collectAsState()
+    val app = LocalApp.current; val scope = rememberSafeScope(); val ctx = LocalContext.current; val cs = MaterialTheme.colorScheme; val school by app.session.school.collectAsState()
     val uiLang by app.prefs.language.collectAsState(); val lang = app.prefs.translation(school?.languages.orEmpty(), uiLang); val snack = remember { SnackbarHostState() }
     val loader = rememberLoader(id, lang) { app.repos.media.detail(id, lang) }
     fun act(msg: String, f: suspend () -> Unit) = scope.launch { try { f(); loader.reload(); snack.showSnackbar(msg) } catch (e: Throwable) { snack.showSnackbar(e.asApi().userText) } }

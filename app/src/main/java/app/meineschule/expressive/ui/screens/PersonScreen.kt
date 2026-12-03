@@ -34,7 +34,7 @@ import kotlinx.serialization.json.contentOrNull
 fun PersonScreen(userIdArg: String, name: String, server: String?, school: String?, schoolName: String?, nav: NavHostController, recipientKey: String? = null) {
     val userId = userIdArg.ifBlank { recipientKey?.takeIf { it.startsWith("U:USER:", true) }?.substring(7).orEmpty() }
     val key = recipientKey ?: "U:USER:$userId"
-    val app = LocalApp.current; val ctx = LocalContext.current; val clip = LocalClipboardManager.current; val scope = rememberCoroutineScope()
+    val app = LocalApp.current; val ctx = LocalContext.current; val clip = LocalClipboardManager.current; val scope = rememberSafeScope()
     var zoom by remember { mutableStateOf(false) }
     val snack = remember { SnackbarHostState() }; val shareBase by app.prefs.shareBase.collectAsState()
     val me = app.session.profile.collectAsState().value; val cs = MaterialTheme.colorScheme
