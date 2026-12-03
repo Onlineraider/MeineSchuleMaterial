@@ -82,7 +82,7 @@ fun StorageScreen(nav: NavHostController) {
                         quotaErr != null -> Text(quotaErr!!, color = cs.error)
                         else -> {
                             fun pick(re: Regex) = q!!.firstOrNull { it.value != null && re.containsMatchIn(it.key) }
-                            val used = pick(Regex("used|usage|verbrauch|consum|current|taken", RegexOption.IGNORE_CASE)); val lim = pick(Regex("quota|limit|max|total|capacity|allow", RegexOption.IGNORE_CASE)); val free = pick(Regex("remain|free|left|available|rest", RegexOption.IGNORE_CASE))
+                            val used = pick(Regex("used|usage|verbrauch|consum|current|taken", RegexOption.IGNORE_CASE)); val lim = pick(Regex("quota|limit|max|total|capacity|allow|available", RegexOption.IGNORE_CASE)); val free = pick(Regex("remain|free|left|rest", RegexOption.IGNORE_CASE))
                             val bytes = q!!.any { Regex("byte|size|storage|space", RegexOption.IGNORE_CASE).containsMatchIn(it.key) } || (lim?.value ?: 0.0) > 100_000
                             val mb = q!!.any { it.key.contains("mega", true) }
                             fun f(v: Double) = if (mb) (if (v >= 1024) "%.2f GB".format(java.util.Locale.GERMANY, v / 1024) else if (v % 1.0 == 0.0) "${v.toLong()} MB" else "%.1f MB".format(java.util.Locale.GERMANY, v)) else if (bytes) fmtBytes(v) else (if (v % 1.0 == 0.0) v.toLong().toString() else "%.1f".format(v))
