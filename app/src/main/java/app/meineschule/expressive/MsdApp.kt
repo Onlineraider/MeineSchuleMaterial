@@ -23,5 +23,5 @@ class MsdApp : Application(), SingletonImageLoader.Factory {
 
     /** Coil lädt Bilder über denselben OkHttp-Client → Bearer wird automatisch (nur für die eigene Origin) gesetzt. */
     override fun newImageLoader(context: PlatformContext): ImageLoader =
-        ImageLoader.Builder(context).diskCache(null).components { add(OkHttpNetworkFetcherFactory(callFactory = { container.authedClient })) }.crossfade(true).build()
+        ImageLoader.Builder(context).diskCache(null).components { add(OkHttpNetworkFetcherFactory(callFactory = { container.authedClient })) }.memoryCache { coil3.memory.MemoryCache.Builder().maxSizePercent(context, 0.25).build() }.crossfade(true).build()
 }

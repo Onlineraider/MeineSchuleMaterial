@@ -38,6 +38,8 @@ class AuthInterceptor(private val auth: AuthManager, private val originHost: Str
 /** Entfernt Standard-Header-Logging: es gibt bewusst KEIN HttpLoggingInterceptor (keine Tokens/Inhalte in Logs). */
 object Http {
     fun plain(): OkHttpClient = OkHttpClient.Builder()
+        .dispatcher(Dispatcher().apply { maxRequests = 64; maxRequestsPerHost = 16 })   // Standard 5/Host bremst parallele Ladevorgänge
+        .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).writeTimeout(30, TimeUnit.SECONDS)
         .addInterceptor(DebugInterceptor()).followRedirects(false).followSslRedirects(false).build()
 

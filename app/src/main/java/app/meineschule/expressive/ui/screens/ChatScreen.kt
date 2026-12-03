@@ -237,7 +237,10 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
         }
     }
     // Als Text gesendete Dateien: Teile je Kennung einsammeln und zusammensetzen
-    val textFiles = remember(ctl.version) { ctl.messages.mapNotNull { m -> TextFile.parse(m.content)?.let { m.id to it } }.groupBy({ it.second.id }, { it.second }).mapValues { (_, l) -> TextFile.assemble(l) } }
+    // Zusammensetzen (Inflate/Decode) ist teuer → pro Datei nur neu rechnen, wenn sich die Teilezahl ändert.
+    val assembled = remember(chatId) { HashMap<String, Pair<Int, TextFile.State>>() }
+    val textFiles = remember(ctl.version) { ctl.messages.mapNotNull { m -> TextFile.parse(m.content)?.let { m.id to it } }.groupBy({ it.second.id }, { it.second }).mapValues { (id, l) ->
+        assembled[id]?.takeIf { it.first == l.size && it.second !is TextFile.State.Missing }?.second ?: TextFile.assemble(l).also { assembled[id] = l.size to it } } }
     val rows = remember(ctl.version, query) {
         val q = query.trim().lowercase()
         val own = { m: Message -> m.own ?: (me != null && m.authorId == me) }

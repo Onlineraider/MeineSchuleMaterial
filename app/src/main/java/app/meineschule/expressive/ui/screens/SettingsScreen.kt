@@ -8,6 +8,8 @@ import androidx.biometric.BiometricManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyRow
@@ -96,15 +98,17 @@ fun SettingsScreen(onBack: () -> Unit, nav: androidx.navigation.NavHostControlle
             }
             item { SectionTitle("Experimentell") }
             item { val tf by app.prefs.textFiles.collectAsState()
-                Column(Modifier.padding(horizontal = 16.dp)) { SwitchRow("Dateien als Text senden", "Wandelt eine Datei in Text-Nachrichten um (fast alle Unicode-Zeichen, mit Prüfsumme). Empfangen und Wiederherstellen solcher Nachrichten funktioniert immer, auch wenn dies aus ist. Server oder andere Apps können Zeichen verändern.", tf, true, Icons.Rounded.Science) { app.prefs.setTextFiles(it) }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { SwitchRow("Dateien als Text senden", "Wandelt eine Datei in Text-Nachrichten um (fast alle Unicode-Zeichen, mit Prüfsumme). Empfangen und Wiederherstellen solcher Nachrichten funktioniert immer, auch wenn dies aus ist. Server oder andere Apps können Zeichen verändern.", tf, true, Icons.Rounded.Science) { app.prefs.setTextFiles(it) }
                     val cp by app.prefs.textPartCp.collectAsState(); val mb by app.prefs.textMaxMb.collectAsState()
+                    if (tf) SettingsCard {
                     StepSlider("Maximale Dateigröße", listOf(1, 2, 5, 10, 20, 50, 100), mb, { "$it MB" }) { app.prefs.setTextMaxMb(it) }
                     StepSlider("Zeichen pro Nachricht", listOf(500, 1500, 5000, 20000, 50000, 100000, 200000, 500000, 1000000, 3000000), cp, { if (it >= 1000) "%,d".format(java.util.Locale.GERMANY, it) else "$it" }) { app.prefs.setTextPartCp(it) }
                     val mode by app.prefs.textMode.collectAsState()
-                    Text("Kodierung", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
-                    Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("auto" to "Automatisch", "chars" to "Wenig Zeichen", "bytes" to "Wenig Daten").forEach { (k, l) -> FilterChip(mode == k, { app.prefs.setTextMode(k) }, { Text(l) }) } }
+                    Text("Kodierung", style = MaterialTheme.typography.titleMedium)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("auto" to "Automatisch", "chars" to "Wenig Zeichen", "bytes" to "Wenig Daten").forEach { (k, l) -> FilterChip(mode == k, { app.prefs.setTextMode(k) }, { Text(l) }) } }
                     Text(when (mode) { "chars" -> "Wenig Zeichen: 20 Bit je Zeichen, viel Inhalt pro Nachricht, aber ca. +57 % Datenmenge."; "bytes" -> "Wenig Daten: nur ASCII-Zeichen, ca. +26 % Datenmenge, dafür ca. dreimal so viele Zeichen."; else -> "Automatisch: Bei Datensparmodus oder getaktetem Netz (mobile Daten) „Wenig Daten“, sonst „Wenig Zeichen“." }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
                     Text("≈ ${cp * 5 / 2 / 1024} KB Datei je Nachricht · höchstens ${TextFile.MAX_MESSAGES} Nachrichten je Datei.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
+                    }
                     ActionRow("Übertragung testen", "Zeichentest und maximale Nachrichtenlänge ermitteln. Aktuell: $cp Zeichen pro Nachricht.", Icons.Rounded.Science) { nav.navigate("texttest") }
                     val crash = remember { runCatching { java.io.File(ctx.filesDir, "last_crash.txt").takeIf { it.exists() }?.readText() }.getOrNull() }
                     if (crash != null) ActionRow("Letzten Absturz teilen", crash.lineSequence().firstOrNull() ?: "", Icons.Rounded.Info) { ctx.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, crash), "Absturzbericht")) } } }
@@ -186,8 +190,8 @@ fun SettingsScreen(onBack: () -> Unit, nav: androidx.navigation.NavHostControlle
 /** Regler mit festen Stufen. */
 @Composable private fun StepSlider(label: String, values: List<Int>, current: Int, fmt: (Int) -> String, onChange: (Int) -> Unit) {
     val idx = values.indexOfFirst { it >= current }.let { if (it < 0) values.lastIndex else it }
-    Column(Modifier.padding(horizontal = 4.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(label, style = MaterialTheme.typography.bodyLarge); Text(fmt(current), style = MaterialTheme.typography.titleSmall) }
+    Column {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(label, style = MaterialTheme.typography.titleMedium); Text(fmt(current), style = MaterialTheme.typography.titleSmall) }
         Slider(idx.toFloat(), { onChange(values[it.toInt().coerceIn(0, values.lastIndex)]) }, valueRange = 0f..values.lastIndex.toFloat(), steps = values.size - 2)
     }
 }
@@ -203,8 +207,8 @@ fun SettingsScreen(onBack: () -> Unit, nav: androidx.navigation.NavHostControlle
     val app = LocalApp.current; val ctx = LocalContext.current; val e2 = app.e2e; val ver by e2.version.collectAsState(); var auto by remember { mutableStateOf(e2.autoAccept) }
     var dlg by remember { mutableStateOf<String?>(null) }; var pw by remember { mutableStateOf("") }; var text by remember { mutableStateOf("") }; var msg by remember { mutableStateOf<String?>(null) }
     val fp = remember(ver) { runCatching { e2.fingerprint }.getOrDefault("nicht verfügbar") }
-    Column(Modifier.padding(horizontal = 16.dp)) {
-        Text("Ende-zu-Ende-Verschlüsselung gibt es nur in Chats mit genau einer weiteren Person, die ebenfalls diese App oder die Web-App nutzt. Du schaltest sie im Chat über das Schloss-Symbol ein; die andere Seite wird automatisch umgestellt.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        InfoBanner("Ende-zu-Ende-Verschlüsselung gibt es nur in Chats mit genau einer weiteren Person, die ebenfalls diese App oder die Web-App nutzt. Du schaltest sie im Chat über das Schloss-Symbol ein; die andere Seite wird automatisch umgestellt.", Icons.Rounded.Lock, modifier = Modifier.padding(horizontal = 0.dp))
         SwitchRow("Anfragen automatisch annehmen", "Wenn jemand Verschlüsselung anfragt, wird sofort umgestellt. Aus: du wirst vorher gefragt. Ein geänderter Schlüssel wird nie automatisch angenommen.", auto, true, Icons.Rounded.Lock) { auto = it; e2.autoAccept = it }
         ActionRow("Mein Schlüssel", fp, Icons.Rounded.Info) { }
         ActionRow("Schlüssel-Backup erstellen", "Mit Passwort geschützt – nötig, um auf einem zweiten Gerät (z. B. Web-App) dieselben Chats zu lesen.", Icons.Rounded.Save) { pw = ""; dlg = "export" }
@@ -222,4 +226,10 @@ fun SettingsScreen(onBack: () -> Unit, nav: androidx.navigation.NavHostControlle
             dismissButton = { TextButton({ dlg = null }) { Text("Abbrechen") } })
         "reset" -> ConfirmDialog("Neuen Schlüssel erzeugen?", "Alle bisher verschlüsselten Nachrichten und die Verschlüsselung in allen Chats gehen verloren. Dein Gegenüber bekommt eine Warnung wegen des geänderten Schlüssels.", "Erzeugen", { e2.resetIdentity(); msg = "Neuer Schlüssel erzeugt."; dlg = null }, { dlg = null }, destructive = true)
     }
+}
+
+
+/** Karte für zusammengehörige Einstellungs-Regler (M3: große Rundung, surfaceContainer, gleichmäßiger Innenabstand). */
+@Composable private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
 }

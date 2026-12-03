@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 private fun hex(s: String, max: Int = 10): String { val l = s.codePoints().toArray().toList(); return l.take(max).joinToString(" ") { "U+%04X".format(it) } + if (l.size > max) " …(${l.size})" else "" }
 
 /** Findet heraus, welche Zeichen der Server unverändert durchlässt und wie lang eine Nachricht höchstens sein darf. Die Testnachrichten werden danach wieder gelöscht. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun TextTestScreen(nav: NavHostController) {
     val app = LocalApp.current; val scope = rememberSafeScope(); val cs = MaterialTheme.colorScheme
@@ -82,7 +83,7 @@ fun TextTestScreen(nav: NavHostController) {
             item { SectionTitle("Chat für den Test") }
             itemsIndexed(chats, key = { _, c -> c.id }) { i, c -> GroupedItem(i, chats.size, c.name, supporting = c.categoryName, leading = { TileIcon(Icons.Rounded.Chat) }, trailing = { RadioButton(chat?.id == c.id, { chat = c }) }, onClick = { chat = c }) }
             item {
-                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton({ charTest() }, enabled = chat != null && !busy, shapes = ButtonDefaults.shapes()) { Text("Zeichentest") }
                     FilledTonalButton({ fullTest() }, enabled = chat != null && !busy, shapes = ButtonDefaults.shapes()) { Text("Alle Zeichen") }
                     FilledTonalButton({ lengthTest() }, enabled = chat != null && !busy, shapes = ButtonDefaults.shapes()) { Text("Längentest") }
@@ -96,7 +97,8 @@ fun TextTestScreen(nav: NavHostController) {
                 Text("Empfehlung: 90 % des Werts, höchstens 200 000 – größere Nachrichten sind für Server, Handy und Chat-Liste unhandlich.", style = MaterialTheme.typography.bodySmall, color = cs.onPrimaryContainer)
             } } }
             if (log.isNotEmpty()) item { SectionTitle("Ergebnis") }
-            itemsIndexed(log) { _, l -> Text(l, Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodyMedium, color = if (l.startsWith("✗")) cs.error else cs.onSurface) }
+            if (log.isNotEmpty()) item { Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(cs.surfaceContainer).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                log.forEach { l -> Text(l, style = MaterialTheme.typography.bodyMedium, color = if (l.startsWith("✗")) cs.error else cs.onSurface) } } }
         }
     }
 }
