@@ -72,7 +72,7 @@ fun SettingsScreen(onBack: () -> Unit, nav: androidx.navigation.NavHostControlle
                 item { SwitchRow("Debug-Modus aktiv", "Server-Antworten werden nur im Arbeitsspeicher protokolliert (ohne Tokens/Passwörter). Zum Beenden 7× auf „Einstellungen“ tippen.", true, true, Icons.Rounded.BugReport) { app.prefs.setDebug(it) } }
                 item { Box(Modifier.padding(horizontal = 16.dp)) { FilledTonalButton({ nav.navigate("debuglog") }, Modifier.fillMaxWidth()) { Icon(Icons.Rounded.DataObject, null); Spacer(Modifier.width(8.dp)); Text("Antwort-Log ansehen (${DebugLog.entries.collectAsState().value.size})") } } }
             item { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ActionRow("Übertragung testen", "Zeichentest und maximale Nachrichtenlänge ermitteln. Aktuell: $cp Zeichen pro Nachricht.", Icons.Rounded.Science) { nav.navigate("texttest") }
+                    ActionRow("Übertragung testen", "Zeichentest und maximale Nachrichtenlänge ermitteln. Aktuell: ${app.prefs.textPartCp.value} Zeichen pro Nachricht.", Icons.Rounded.Science) { nav.navigate("texttest") }
                     val crash = remember { runCatching { java.io.File(ctx.filesDir, "last_crash.txt").takeIf { it.exists() }?.readText() }.getOrNull() }
                     if (crash != null) ActionRow("Letzten Absturz teilen", crash.lineSequence().firstOrNull() ?: "", Icons.Rounded.Info) { ctx.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, crash), "Absturzbericht")) }
             } }
