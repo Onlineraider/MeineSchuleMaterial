@@ -98,6 +98,10 @@ class Prefs(ctx: Context) {
     fun setTestReminders(v: Boolean) { testReminders.value = v; sp.edit().putBoolean("testReminders", v).apply() }
     val testLead = MutableStateFlow(sp.getInt("testLead", 2))
     fun setTestLead(d: Int) { testLead.value = d; sp.edit().putInt("testLead", d).apply() }
+    val planChanges = MutableStateFlow(sp.getBoolean("planChanges", false))
+    fun setPlanChanges(v: Boolean) { planChanges.value = v; sp.edit().putBoolean("planChanges", v).apply() }
+    fun planSig(key: String): String? = sp.getString("plansig:$key", null)
+    fun setPlanSig(key: String, v: String) { sp.edit().putString("plansig:$key", v).apply() }
     fun wasReminded(key: String) = (sp.getStringSet("reminded", emptySet()) ?: emptySet()).contains(key)
     fun markReminded(key: String) { val s = (sp.getStringSet("reminded", emptySet()) ?: emptySet()).toMutableSet(); s += key; sp.edit().putStringSet("reminded", s.toList().takeLast(200).toSet()).apply() }
     var lastNotifiedUnread: Int get() = sp.getInt("lastUnread", 0); set(v) { sp.edit().putInt("lastUnread", v).apply() }

@@ -74,6 +74,7 @@ fun MediaDetailScreen(id: String, onBack: () -> Unit) {
                 m.text?.let { item { Text(it, style = MaterialTheme.typography.bodyLarge) } }
                 item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(onClick = { act(if (m.liked) "Gefällt mir entfernt" else "Gefällt mir") { app.repos.media.toggleLike(id) } }, shapes = ButtonDefaults.shapes()) { Icon(if (m.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(if (m.liked) "Gefällt dir" else "Gefällt mir") }
+                    m.views?.let { v -> AssistChip(onClick = {}, label = { Text("Gesehen · $v") }, leadingIcon = { Icon(Icons.Rounded.Visibility, null, Modifier.size(18.dp)) }) }
                     if (m.confirmReceive && !m.confirmed) Button(onClick = { act("Bestätigt") { app.repos.media.confirm(id); app.session.refreshState() } }, shapes = ButtonDefaults.shapes()) { Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Bestätigen") } } }
                 if (m.attachments.isNotEmpty()) item { SectionTitle("Anhänge") }
                 items(m.attachments) { a -> AssistChip(onClick = { scope.launch { try { Files.open(ctx, app.api.bytes(app.repos.media.downloadUrl(a.id)), a.name) } catch (e: Throwable) { snack.showSnackbar(e.asApi().userText) } } }, label = { Text(Urls.safeFileName(a.name)) }, leadingIcon = { Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)) }) }

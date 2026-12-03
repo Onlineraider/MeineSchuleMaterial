@@ -29,6 +29,7 @@ import app.meineschule.expressive.BuildConfig
 import app.meineschule.expressive.LocalApp
 import app.meineschule.expressive.Prefs
 import app.meineschule.expressive.ui.components.*
+import app.meineschule.expressive.work.PlanAlerts
 import app.meineschule.expressive.work.Notifier
 import app.meineschule.expressive.work.Reminders
 import app.meineschule.expressive.net.DebugLog
@@ -80,6 +81,13 @@ fun SettingsScreen(onBack: () -> Unit, nav: androidx.navigation.NavHostControlle
                         if (v && Build.VERSION.SDK_INT >= 33) perm.launch(Manifest.permission.POST_NOTIFICATIONS) else { app.prefs.setTestReminders(v); Reminders.schedule(ctx, v) }
                     }
                     if (on) Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(1 to "1 Tag", 2 to "2 Tage", 3 to "3 Tage", 7 to "1 Woche").forEach { (d, l) -> FilterChip(lead == d, { app.prefs.setTestLead(d) }, { Text(l) }) } }
+                }
+            }
+            item {
+                val on by app.prefs.planChanges.collectAsState()
+                val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> app.prefs.setPlanChanges(ok); PlanAlerts.schedule(ctx, ok) }
+                SwitchRow("Änderungen für morgen", "Meldet Entfall, Vertretung und Raumwechsel für den nächsten Schultag – und wenn sich etwas noch ändert. Lokal, etwa alle 2 Stunden geprüft; setzt „Angemeldet bleiben“ voraus.", on, true, Icons.Rounded.EventRepeat) { v ->
+                    if (v && Build.VERSION.SDK_INT >= 33) perm.launch(Manifest.permission.POST_NOTIFICATIONS) else { app.prefs.setPlanChanges(v); PlanAlerts.schedule(ctx, v) }
                 }
             }
             item { SectionTitle("Stundenzeiten") }

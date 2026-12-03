@@ -39,7 +39,7 @@ data class Message(
     val attachmentIsImage: Boolean get() = attachmentName?.matches(Regex(".*\\.(jpe?g|png|gif|webp|heic|bmp)$", RegexOption.IGNORE_CASE)) == true
 }
 data class CalendarEvent(val id: String, val title: String, val start: String?, val end: String?, val created: String?, val text: String?, val location: String?, val category: String?, val confirmReceive: Boolean, val answer: Int?, val creatorId: String? = null, val creator: String? = null)
-data class MediaItem(val id: String, val title: String, val creator: String?, val from: String?, val to: String?, val created: String?, val text: String?, val liked: Boolean, val likeCount: Int, val confirmReceive: Boolean, val confirmed: Boolean, val attachments: List<Attachment>)
+data class MediaItem(val id: String, val title: String, val creator: String?, val from: String?, val to: String?, val created: String?, val text: String?, val liked: Boolean, val likeCount: Int, val confirmReceive: Boolean, val confirmed: Boolean, val attachments: List<Attachment>, val views: Int? = null)
 data class ProtocolItem(val id: String, val title: String, val date: String?)
 data class ProtocolDetail(val item: ProtocolItem, val agenda: String?, val text: String?, val attachments: List<Attachment>, val attendees: List<String>)
 data class LostItem(val id: String, val name: String, val location: String, val text: String, val found: Boolean, val hasAttachment: Boolean, val canEdit: Boolean, val isActive: Boolean, val creator: String? = null)
@@ -116,7 +116,7 @@ fun J.toMessage(meId: String? = null): Message {
 fun J.toCalendar() = CalendarEvent(str("id").orEmpty(), str("name", "title") ?: "Termin", str("from"), str("to"), str("created"), str("text"), str("location"), obj("category")?.str("name"),
     bool("confirmReceive") == true, int("confirmAnswer"), str("creatorUserId"), str("creatorUserDisplayName"))
 fun J.toMedia() = MediaItem(str("id").orEmpty(), str("name", "title") ?: "Beitrag", str("creatorUserDisplayName"), str("from"), str("to"), str("created"), str("content", "text"),
-    bool("liked") == true, int("likeCount") ?: 0, bool("confirmReceive") == true, bool("isConfirmed") == true, arr("attachments").map { it.toAttachment() })
+    bool("liked") == true, int("likeCount") ?: 0, bool("confirmReceive") == true, bool("isConfirmed") == true, arr("attachments").map { it.toAttachment() }, int("viewCount", "views", "viewsCount", "seenCount", "seenByCount", "readCount", "viewerCount"))
 fun J.toProtocol() = ProtocolItem(str("id").orEmpty(), str("title", "name", "subject") ?: "Protokoll", str("date", "created", "meetingDate", "modified"))
 fun J.toProtocolDetail() = ProtocolDetail(toProtocol(), str("agenda"), str("text"), arr("attachments").map { it.toAttachment() }, arr("attendees").map { it.str("displayName", "name") ?: it.raw?.toString()?.trim('"').orEmpty() })
 fun J.toLost() = LostItem(str("id").orEmpty(), str("name", "creatorUserDisplayName", "title").orEmpty(), str("location").orEmpty(), str("text").orEmpty(), bool("found") != false, bool("hasAttachment") == true, bool("canEdit") == true, bool("isActive") != false, str("creatorUserDisplayName"))

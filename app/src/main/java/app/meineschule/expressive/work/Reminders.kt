@@ -69,3 +69,43 @@ class TestReminderWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
         } catch (ex: Exception) { Result.retry() }
     }
 }
+
+/** Plan-Änderungen: Meldet Entfall/Vertretung/Raumwechsel für den nächsten Schultag, sobald sie neu oder geändert sind. */
+object PlanAlerts {
+    fun schedule(ctx: Context, enabled: Boolean) {
+        val wm = WorkManager.getInstance(ctx)
+        if (!enabled) { wm.cancelUniqueWork("planchanges"); return }
+        wm.enqueueUniquePeriodicWork("planchanges", ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<PlanChangeWorker>(2, TimeUnit.HOURS).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build())
+    }
+}
+
+class PlanChangeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val c = (applicationContext as MsdApp).container
+        if (!c.prefs.planChanges.value) return Result.success()
+        val now = LocalTime.now(); if (now.hour < 7 || now.hour >= 21) return Result.success()
+        if (!c.auth.isSignedIn && !c.auth.restore()) return Result.success()
+        return try {
+            if (c.api.school == null) c.api.school = c.prefs.school.value ?: c.auth.savedSchool
+            if (c.api.school == null) return Result.success()
+            val d = LocalDate.now().plusDays(1)
+            val students = c.repos.school.index().students
+            for (st in students) {
+                val day = c.repos.schedule(d, st.id).days.firstOrNull { it.date == d } ?: continue
+                val hits = day.slots.flatMap { s -> s.entries.filter { it.cancelled || it.changed }.map { s to it } }
+                val key = "${st.id}:$d"; val sig = hits.joinToString("|") { (s, e) -> "${s.index}:${e.subject}:${e.cancelled}:${e.diffs.joinToString(",") { it.first + it.third }}" }
+                val old = c.prefs.planSig(key)
+                if (sig == (old ?: "")) continue
+                c.prefs.setPlanSig(key, sig)
+                if (hits.isEmpty()) continue        // Änderung wurde zurückgenommen → nichts melden
+                val lines = hits.take(4).joinToString("\n") { (s, e) ->
+                    "${s.index + 1}. Std. ${e.subject}: " + if (e.cancelled) "entfällt" else (e.diffs.joinToString(", ") { "${it.first} ${it.second} → ${it.third}" }.ifEmpty { e.reason ?: "geändert" })
+                } + if (hits.size > 4) "\n… und ${hits.size - 4} weitere" else ""
+                val title = "Morgen (${Dates.dayShort(d)}): ${hits.size} ${if (hits.size == 1) "Änderung" else "Änderungen"}" + if (students.size > 1) " · ${st.name}" else ""
+                Reminders.notify(applicationContext, (key.hashCode() and 0x7fffffff) % 100000 + 200000, title, lines)
+            }
+            Result.success()
+        } catch (ex: Exception) { Result.retry() }
+    }
+}
