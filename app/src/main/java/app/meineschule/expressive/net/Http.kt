@@ -38,10 +38,11 @@ class AuthInterceptor(private val auth: AuthManager, private val originHost: Str
 /** Entfernt Standard-Header-Logging: es gibt bewusst KEIN HttpLoggingInterceptor (keine Tokens/Inhalte in Logs). */
 object Http {
     fun plain(): OkHttpClient = OkHttpClient.Builder()
-        .dispatcher(Dispatcher().apply { maxRequests = 64; maxRequestsPerHost = 16 })   // Standard 5/Host bremst parallele Ladevorgänge
+        .dispatcher(LowData.dispatcher)   // Standard 5/Host bremst parallele Ladevorgänge; im Sparmodus 2
         .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).writeTimeout(30, TimeUnit.SECONDS)
-        .addInterceptor(DebugInterceptor()).followRedirects(false).followSslRedirects(false).build()
+        .addInterceptor(Interceptor { c -> if (LowData.on) c.withConnectTimeout(90, TimeUnit.SECONDS).withReadTimeout(300, TimeUnit.SECONDS).withWriteTimeout(300, TimeUnit.SECONDS).proceed(c.request()) else c.proceed(c.request()) })
+        .retryOnConnectionFailure(true).addInterceptor(DebugInterceptor()).followRedirects(false).followSslRedirects(false).build()
 
     fun authed(base: OkHttpClient, auth: AuthManager, originHost: String): OkHttpClient =
         base.newBuilder().addInterceptor(AuthInterceptor(auth, originHost)).followRedirects(false).build()

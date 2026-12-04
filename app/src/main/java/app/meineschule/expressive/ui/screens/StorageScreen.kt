@@ -55,13 +55,14 @@ fun StorageScreen(nav: NavHostController) {
     val gen by app.session.generation.collectAsState()
     var quota by remember { mutableStateOf<List<QuotaField>?>(null) }; var quotaErr by remember { mutableStateOf<String?>(null) }
     var sent by remember { mutableStateOf<List<Sent>>(emptyList()) }; var done by remember { mutableStateOf(0) }; var total by remember { mutableStateOf(0) }; var scanning by remember { mutableStateOf(true) }
-    var view by remember { mutableStateOf<Sent?>(null) }; var showRaw by remember { mutableStateOf(false) }
+    var view by remember { mutableStateOf<Sent?>(null) }; var showRaw by remember { mutableStateOf(false) }; val debug by app.prefs.debug.collectAsState(); val lowData by app.prefs.lowData.collectAsState(); var scanGo by remember { mutableStateOf(!lowData) }
     val snack = remember { SnackbarHostState() }
-    LaunchedEffect(gen) {
+    LaunchedEffect(gen, scanGo) {
         try { quota = fields(app.api.get(app.api.scoped("Messenger/UserInfo"))) } catch (e: Throwable) { quotaErr = e.message ?: "Kontingent nicht lesbar" }
+        if (!scanGo) return@LaunchedEffect
         scanning = true; sent = emptyList(); done = 0
         try {
-            val chats = app.repos.messenger.index(); total = chats.size; val gate = Semaphore(4)
+            val chats = app.repos.messenger.index(); total = chats.size; val gate = Semaphore(if (lowData) 1 else 4)
             coroutineScope { chats.map { c -> async { gate.withPermit {
                 val found = mutableListOf<Sent>()
                 try { var page = 1; while (page <= 60) { val l = app.repos.messenger.items(c.id, page, 30); l.filter { it.own == true && it.hasAttachment }.forEach { found += Sent(c.id, c.name, it) }; if (l.size < 30) break; page++ } } catch (_: Throwable) {}
@@ -96,19 +97,22 @@ fun StorageScreen(nav: NavHostController) {
                                     Column(horizontalAlignment = Alignment.End) { Text("Noch frei", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant); Text(r?.let { f(it) } ?: "–", style = MaterialTheme.typography.titleLarge) }
                                 }
                                 Text("von ${f(l)} insgesamt", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
-                            } else Text(if (q.isEmpty()) "Der Server liefert keine Kontingent-Angaben." else "Der Server liefert kein eindeutiges Kontingent – hier die gelieferten Werte:", style = MaterialTheme.typography.bodyMedium)
-                            TextButton({ showRaw = !showRaw }, contentPadding = PaddingValues(0.dp)) { Text(if (showRaw) "Rohwerte ausblenden" else "Alle gelieferten Werte anzeigen") }
-                            if (showRaw || (u == null || l == null)) q.forEach { Text("${it.key}: ${it.text}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
+                            } else Text(if (q.isEmpty() || !debug) "Der Server liefert keine eindeutigen Kontingent-Angaben." else "Der Server liefert kein eindeutiges Kontingent – hier die gelieferten Werte:", style = MaterialTheme.typography.bodyMedium)
+                            if (debug) TextButton({ showRaw = !showRaw }, contentPadding = PaddingValues(0.dp)) { Text(if (showRaw) "Rohwerte ausblenden" else "Alle gelieferten Werte anzeigen") }
+                            if (debug && (showRaw || (u == null || l == null))) q.forEach { Text("${it.key}: ${it.text}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
                         }
                     }
                 }
             }
             item { SectionTitle("Von mir gesendete Anhänge") }
+            if (!scanGo) item { Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Datensparmodus: Das Suchen lädt die Nachrichten aller Chats und braucht viel Datenvolumen.", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                FilledTonalButton({ scanGo = true }, shapes = ButtonDefaults.shapes()) { Text("Anhänge trotzdem suchen") } } }
             if (scanning) item { LinearProgressIndicator(progress = { if (total == 0) 0f else done / total.toFloat() }, Modifier.padding(horizontal = 16.dp).fillMaxWidth()) }
-            if (!scanning && sent.isEmpty()) item { EmptyState(Icons.Rounded.AttachFile, "Keine Anhänge", "Du hast in deinen Chats noch keine Dateien oder Bilder gesendet.") }
+            if (scanGo && !scanning && sent.isEmpty()) item { EmptyState(Icons.Rounded.AttachFile, "Keine Anhänge", "Du hast in deinen Chats noch keine Dateien oder Bilder gesendet.") }
             itemsIndexed(sent, key = { _, s -> s.chatId + s.m.id }) { i, s ->
                 GroupedItem(i, sent.size, s.m.attachmentName ?: "Anhang", modifier = Modifier.animateItem(), supporting = listOfNotNull(s.chatName, Dates.parse(s.m.at)?.let { Dates.dayShort(it.toLocalDate()) }).joinToString(" · "),
-                    leading = { if (s.m.attachmentIsImage) AsyncImage(app.repos.messenger.downloadUrl(s.chatId, s.m.attachmentId!!), null, Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop) else TileIcon(Icons.Rounded.AttachFile) },
+                    leading = { if (s.m.attachmentIsImage) LazyImage(app.repos.messenger.downloadUrl(s.chatId, s.m.attachmentId!!), null, Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)), ContentScale.Crop, compact = true) else TileIcon(Icons.Rounded.AttachFile) },
                     trailing = { IconButton({ scope.launch { try { snack.showSnackbar(Files.save(ctx, app.api.bytes(app.repos.messenger.downloadUrl(s.chatId, s.m.attachmentId!!)), s.m.attachmentName ?: "Anhang")) } catch (_: Throwable) { snack.showSnackbar("Speichern fehlgeschlagen") } } }) { Icon(Icons.Rounded.Download, "Speichern") } },
                     onClick = { view = s })
             }

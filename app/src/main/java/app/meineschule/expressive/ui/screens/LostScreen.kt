@@ -48,7 +48,7 @@ fun LostScreen(onBack: () -> Unit) {
                     itemsIndexed(list, key = { _, it -> it.id }) { i, it ->
                         GroupedItem(i, list.size, it.name, modifier = Modifier.animateItem(), supporting = listOf(it.location, it.text).filter { s -> s.isNotBlank() }.joinToString(" · "),
                             leading = {
-                                if (it.hasAttachment) Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp))) { AsyncImage(app.repos.lost.imageUrl(it.id, 192), "Foto von ${it.name}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                                if (it.hasAttachment) Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp))) { LazyImage(app.repos.lost.imageUrl(it.id, 192), "Foto von ${it.name}", Modifier.fillMaxSize(), ContentScale.Crop, compact = true) }
                                 else TileIcon(Icons.Rounded.Inventory2)
                             },
                             onClick = { zoom = it })
@@ -67,7 +67,7 @@ fun LostScreen(onBack: () -> Unit) {
     val app = LocalApp.current; val cs = MaterialTheme.colorScheme
     ModalBottomSheet(onDismiss, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (z.hasAttachment) AsyncImage(app.repos.lost.imageUrl(z.id, 1024), "Foto von ${z.name}", Modifier.fillMaxWidth().heightIn(max = 360.dp).clip(RoundedCornerShape(24.dp)), contentScale = ContentScale.Fit)
+            if (z.hasAttachment) LazyImage(app.repos.lost.imageUrl(z.id, 1024), "Foto von ${z.name}", Modifier.fillMaxWidth().heightIn(max = 360.dp).clip(RoundedCornerShape(24.dp)), ContentScale.Fit)
             Text(z.name, style = MaterialTheme.typography.headlineMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AssistChip(onClick = {}, label = { Text(if (z.found) "Gefunden" else "Vermisst") }, leadingIcon = { Icon(if (z.found) Icons.Rounded.Inventory2 else Icons.Rounded.Search, null, Modifier.size(18.dp)) })

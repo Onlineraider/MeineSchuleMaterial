@@ -57,6 +57,10 @@ class Prefs(ctx: Context) {
         fun upd(m: Map<String, Set<String>>, on: Boolean) = m.toMutableMap().also { it[subject] = (m[subject].orEmpty() - chatId).let { s -> if (on) s + chatId else s } }
         saveOv(o.copy(inc = upd(o.inc, mode == 1), exc = upd(o.exc, mode == -1)))
     }
+    val lowData = MutableStateFlow(sp.getBoolean("lowData", false).also { app.meineschule.expressive.net.LowData.set(it) })
+    fun setLowData(v: Boolean) { lowData.value = v; app.meineschule.expressive.net.LowData.set(v); sp.edit().putBoolean("lowData", v).apply() }
+    val dataGuard = MutableStateFlow(sp.getBoolean("dataGuard", false))
+    fun setDataGuard(v: Boolean) { dataGuard.value = v; sp.edit().putBoolean("dataGuard", v).apply() }
     val avatars = MutableStateFlow(sp.getBoolean("avatars", true))
     fun setShareBase(v: String) { shareBase.value = v; sp.edit().putString("shareBase", v).apply() }
     fun setAvatars(v: Boolean) { avatars.value = v; sp.edit().putBoolean("avatars", v).apply() }

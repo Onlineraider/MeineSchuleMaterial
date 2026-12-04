@@ -18,6 +18,7 @@ class MsdApp : Application(), SingletonImageLoader.Factory {
             old?.uncaughtException(t, e)
         }
         container = AppContainer(this)
+        if (container.prefs.dataGuard.value && app.meineschule.expressive.net.DataGuardVpn.permissionIntent(this) == null) runCatching { app.meineschule.expressive.net.DataGuardVpn.start(this) }
         app.meineschule.expressive.work.Notifier.ensureChannel(this)
     }
 

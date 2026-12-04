@@ -30,6 +30,7 @@ import app.meineschule.expressive.LocalApp
 import app.meineschule.expressive.Prefs
 import app.meineschule.expressive.ui.components.*
 import app.meineschule.expressive.work.PlanAlerts
+import app.meineschule.expressive.net.DataGuardVpn
 import app.meineschule.expressive.work.Notifier
 import app.meineschule.expressive.work.Reminders
 import app.meineschule.expressive.net.DebugLog
@@ -93,6 +94,19 @@ fun SettingsScreen(onBack: () -> Unit, nav: androidx.navigation.NavHostControlle
                 val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> app.prefs.setPlanChanges(ok); PlanAlerts.schedule(ctx, ok) }
                 SwitchRow("Änderungen für morgen", "Meldet Entfall, Vertretung und Raumwechsel für den nächsten Schultag – und wenn sich etwas noch ändert. Lokal, etwa alle 2 Stunden geprüft; setzt „Angemeldet bleiben“ voraus.", on, true, Icons.Rounded.EventRepeat) { v ->
                     if (v && Build.VERSION.SDK_INT >= 33) perm.launch(Manifest.permission.POST_NOTIFICATIONS) else { app.prefs.setPlanChanges(v); PlanAlerts.schedule(ctx, v) }
+                }
+            }
+            item { SectionTitle("Datensparen") }
+            item {
+                val low by app.prefs.lowData.collectAsState(); val guard by app.prefs.dataGuard.collectAsState()
+                var guardOn by remember { mutableStateOf(DataGuardVpn.running) }
+                val vpnLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+                    if (r.resultCode == android.app.Activity.RESULT_OK) { DataGuardVpn.start(ctx); app.prefs.setDataGuard(true); guardOn = true } else app.prefs.setDataGuard(false) }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SwitchRow("Datensparmodus (langsame Verbindung)", "Für sehr langsames Internet (ca. 64 kbit/s): Bilder und Vorschauen werden nur nach Tippen geladen, Avatare ausgeblendet, kleinere Bilder, seltener Aktualisieren, lange Timeouts und nur wenige Anfragen gleichzeitig.", low, true, Icons.Rounded.DataSaverOn) { app.prefs.setLowData(it) }
+                    if (low) SwitchRow("Datenwächter (lokales VPN)", "Sperrt das Internet für alle anderen Apps, nur MeineSchule darf online. Es gibt keine Gegenstelle, nichts wird umgeleitet oder mitgelesen. Andere Apps (Messenger, Updates, Streaming) haben solange kein Netz.", guard && guardOn, true, Icons.Rounded.Shield) { v ->
+                        if (v) { val i = DataGuardVpn.permissionIntent(ctx); if (i != null) vpnLauncher.launch(i) else { DataGuardVpn.start(ctx); app.prefs.setDataGuard(true); guardOn = true } }
+                        else { DataGuardVpn.stop(ctx); app.prefs.setDataGuard(false); guardOn = false } }
                 }
             }
             item { SectionTitle("Stundenzeiten") }

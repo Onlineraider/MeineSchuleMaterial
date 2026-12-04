@@ -69,7 +69,7 @@ fun MediaDetailScreen(id: String, onBack: () -> Unit) {
     PageScaffold(title = (loader.state as? UiState.Ready)?.data?.title ?: "Beitrag", onBack = onBack, snackbarHost = { SnackbarHost(snack) }) { pad ->
         StateHost(loader, Modifier.padding(top = pad.calculateTopPadding())) { m ->
             LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                item { SubcomposeAsyncImage(ImageRequest.Builder(ctx).data(app.repos.media.imageUrl(m.id, 1024)).build(), m.title, Modifier.fillMaxWidth().heightIn(max = 320.dp).clip(RoundedCornerShape(28.dp)), contentScale = ContentScale.Crop, loading = { SkeletonBox(Modifier.fillMaxWidth().height(200.dp)) }, error = { }) }
+                item { LazyImage(app.repos.media.imageUrl(m.id, 1024), m.title, Modifier.fillMaxWidth().heightIn(max = 320.dp).clip(RoundedCornerShape(28.dp)), ContentScale.Crop) }
                 item { Text(listOfNotNull(Dates.parse(m.from ?: m.created)?.let { Dates.dayShort(it.toLocalDate()) }, m.creator).joinToString(" · "), color = cs.onSurfaceVariant) }
                 m.text?.let { item { Text(it, style = MaterialTheme.typography.bodyLarge) } }
                 item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

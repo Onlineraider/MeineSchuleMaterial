@@ -211,7 +211,8 @@ fun LazyListScope.groupedItems(count: Int, item: @Composable (Int) -> Unit) { it
     Box(Modifier.size(size).clip(shape).background(bg), contentAlignment = Alignment.Center) {
         Text(name.trim().split(Regex("\\s+")).take(2).joinToString("") { it.take(1).uppercase() }.ifEmpty { "?" }, color = fg, style = MaterialTheme.typography.titleMedium)
         val show by app.meineschule.expressive.LocalApp.current.prefs.avatars.collectAsState()
-        if (imageUrl != null && show) AsyncImage(ImageRequest.Builder(LocalContext.current).data(imageUrl).build(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        val low by app.meineschule.expressive.LocalApp.current.prefs.lowData.collectAsState()
+        if (imageUrl != null && show && !low) AsyncImage(ImageRequest.Builder(LocalContext.current).data(imageUrl).build(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
     }
 }
 
@@ -259,5 +260,18 @@ fun LazyListScope.groupedItems(count: Int, item: @Composable (Int) -> Unit) { it
                 FilledTonalButton({ act(false) }, shapes = ButtonDefaults.shapes()) { Icon(Icons.Rounded.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("In App öffnen") }
             }
         }
+    }
+}
+
+
+/** Bild, das im Datensparmodus erst nach Tippen geladen wird (kein automatischer Abruf, keine Vorschau). */
+@Composable fun LazyImage(url: String, description: String?, modifier: Modifier, contentScale: androidx.compose.ui.layout.ContentScale, compact: Boolean = false, afterLoad: Modifier = Modifier) {
+    val app = app.meineschule.expressive.LocalApp.current; val low by app.prefs.lowData.collectAsState()
+    var go by remember(url) { mutableStateOf(false) }
+    if (!low || go) { AsyncImage(ImageRequest.Builder(LocalContext.current).data(url).build(), description, modifier.then(afterLoad), contentScale = contentScale); return }
+    val cs = MaterialTheme.colorScheme
+    Box(modifier.heightIn(min = if (compact) 0.dp else 72.dp).background(cs.surfaceContainerHigh).clickable { go = true }, contentAlignment = Alignment.Center) {
+        if (compact) Icon(Icons.Rounded.Image, "Bild laden", tint = cs.onSurfaceVariant)
+        else Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Icon(Icons.Rounded.Image, null, tint = cs.onSurfaceVariant); Text("Bild laden", color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelLarge) }
     }
 }

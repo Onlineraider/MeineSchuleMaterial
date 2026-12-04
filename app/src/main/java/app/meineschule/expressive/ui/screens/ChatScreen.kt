@@ -213,7 +213,7 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
     LaunchedEffect(e2st.on, e2st.cur) { if (e2ok && e2st.cur != null) ctl.loadInitial() }
 
     // Aktualisierung alle 15 s, solange der Chat sichtbar ist (die Web-App nutzt dasselbe Verfahren), plus SignalR-Ereignis, falls verfügbar
-    LaunchedEffect(chatId) { while (isActive) { delay(15_000); ctl.refresh() } }
+    LaunchedEffect(chatId) { while (isActive) { delay(app.meineschule.expressive.net.LowData.poll(15_000)); ctl.refresh() } }
     LaunchedEffect(chatId) { app.hub.events.collect { if (it.chatId == chatId) ctl.refresh() } }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -472,7 +472,7 @@ private fun linkify(text: String, hl: String, linkColor: Color, hlColor: Color) 
                 if (!own && r.first && !m.authorName.isNullOrBlank()) Text(m.authorName, style = MaterialTheme.typography.labelMedium, color = cs.primary)
                 if (m.replyId != null || m.replyContent != null) Text(m.replyContent.orEmpty().let { if (TextFile.isFileMessage(it)) "Datei als Text" else it.take(200) }.ifBlank { "Anhang" }, Modifier.padding(vertical = 2.dp).clip(RoundedCornerShape(8.dp)).background(cs.surface.copy(alpha = .5f)).clickable(onClick = onQuote).padding(horizontal = 8.dp, vertical = 4.dp), maxLines = 2, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 if (m.hasAttachment) {
-                    if (m.attachmentIsImage) AsyncImage(app.repos.messenger.downloadUrl(chatId, m.attachmentId!!), m.attachmentName, Modifier.padding(vertical = 4.dp).fillMaxWidth().heightIn(max = 220.dp).clip(RoundedCornerShape(14.dp)).combinedClickable(onClick = { viewer = true }, onLongClick = onLong), contentScale = ContentScale.Crop)
+                    if (m.attachmentIsImage) LazyImage(app.repos.messenger.downloadUrl(chatId, m.attachmentId!!), m.attachmentName, Modifier.padding(vertical = 4.dp).fillMaxWidth().heightIn(max = 220.dp).clip(RoundedCornerShape(14.dp)), ContentScale.Crop, afterLoad = Modifier.combinedClickable(onClick = { viewer = true }, onLongClick = onLong))
                     else AssistChip(onClick = { open() }, label = { Text(m.attachmentName ?: "Anhang", maxLines = 1) }, leadingIcon = { Icon(Icons.Rounded.AttachFile, null, Modifier.size(18.dp)) })
                     if (m.attachmentIsImage && viewer) ImageZoomDialog(app.repos.messenger.downloadUrl(chatId, m.attachmentId!!), m.attachmentName ?: "Bild") { viewer = false }
                 } else if (m.pending && m.attachmentName != null) AssistChip(onClick = {}, label = { Text(m.attachmentName, maxLines = 1) }, leadingIcon = { Icon(Icons.Rounded.AttachFile, null, Modifier.size(18.dp)) })

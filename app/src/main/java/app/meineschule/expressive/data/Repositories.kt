@@ -161,7 +161,7 @@ class Repos(private val api: ApiClient, private val portal: PortalClient, val e2
         suspend fun detail(id: String, lang: String?): MediaItem = J(api.get(api.scoped("Media/Detail/${seg(id)}${q("lang" to lang)}"))).toMedia()
         suspend fun confirm(id: String) { api.post(api.scoped("Media/Confirm/${seg(id)}"), buildJsonObject {}) }
         suspend fun toggleLike(id: String) { api.post(api.scoped("Media/ToggleLike/${seg(id)}"), buildJsonObject {}) }
-        fun imageUrl(id: String, w: Int = 512) = api.web("Media/Image/${seg(id)}?w=$w")
+        fun imageUrl(id: String, w: Int = 512) = api.web("Media/Image/${seg(id)}?w=${app.meineschule.expressive.net.LowData.width(w)}")
         fun downloadUrl(attId: String) = api.web("Media/Download/${seg(attId)}")
     }
 
@@ -183,7 +183,7 @@ class Repos(private val api: ApiClient, private val portal: PortalClient, val e2
         suspend fun update(item: LostItem) { api.patch(api.scoped("LostAndFound/"), buildJsonObject { put("id", item.id); put("name", item.name); put("location", item.location); put("text", item.text); put("found", item.found); put("isActive", item.isActive) }) }
         suspend fun remove(id: String) { api.delete(api.scoped("LostAndFound/${seg(id)}")) }
         suspend fun attach(id: String, bytes: ByteArray, mime: String) { api.upload(api.scoped("LostAndFound/${seg(id)}/Attachment"), bytes, mime, "photo.jpg") }
-        fun imageUrl(id: String, w: Int = 512) = api.web("LostAndFound/Image/${seg(id)}?w=$w")
+        fun imageUrl(id: String, w: Int = 512) = api.web("LostAndFound/Image/${seg(id)}?w=${app.meineschule.expressive.net.LowData.width(w)}")
     }
 
     inner class AbsenceRepo {
@@ -198,7 +198,7 @@ class Repos(private val api: ApiClient, private val portal: PortalClient, val e2
         suspend fun update(r: AbsenceReport) { api.patch(api.scoped("Absence/Report/Student/${seg(r.studentId)}"), body(r)) }
         suspend fun remove(studentId: String, reportId: String) { api.delete(api.scoped("Absence/Report/Student/${seg(studentId)}/${seg(reportId)}")) }
         suspend fun attach(studentId: String, reportId: String, bytes: ByteArray, mime: String) { api.upload(api.scoped("Absence/Report/Student/${seg(studentId)}/${seg(reportId)}/Attachment"), bytes, mime, "report.jpg") }
-        fun imageUrl(reportId: String, w: Int = 1024) = api.web("StudentAbsenceReport/Image/${seg(reportId)}?w=$w")
+        fun imageUrl(reportId: String, w: Int = 1024) = api.web("StudentAbsenceReport/Image/${seg(reportId)}?w=${app.meineschule.expressive.net.LowData.width(w)}")
     }
 
     inner class CareRepo {
