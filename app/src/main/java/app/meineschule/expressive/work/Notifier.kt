@@ -29,6 +29,8 @@ object Notifier {
             .setContentText(if (count == 1) "1 ungelesene Nachricht" else "$count ungelesene Nachrichten").setContentIntent(pi).setAutoCancel(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build()
         NotificationManagerCompat.from(ctx).notify(1, n)
     }
+    /** Veraltete Meldung entfernen (z. B. wenn die „ungelesenen“ Nachrichten nur Hilfs-Nachrichten waren oder inzwischen gelesen sind). */
+    fun cancel(ctx: Context) { NotificationManagerCompat.from(ctx).cancel(1) }
     fun schedule(ctx: Context, enabled: Boolean) {
         val wm = WorkManager.getInstance(ctx)
         if (!enabled) { wm.cancelUniqueWork("poll"); return }
@@ -53,7 +55,7 @@ class PollWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             if (c.api.school == null) return Result.success()
             runCatching { c.repos.messenger.index() }   // markiert Hilfs-Chats für Text-Dateien als gelesen, bevor gezählt wird
             val unread = c.repos.school.state().unreadChatMessageCount
-            if (unread > c.prefs.lastNotifiedUnread) Notifier.notifyUnread(applicationContext, unread)
+            if (unread > c.prefs.lastNotifiedUnread) Notifier.notifyUnread(applicationContext, unread) else if (unread == 0) Notifier.cancel(applicationContext)
             c.prefs.lastNotifiedUnread = unread
             Result.success()
         } catch (e: Exception) { Result.retry() }

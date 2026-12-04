@@ -51,8 +51,13 @@ fun AppRoot(locked: Boolean, onUnlock: () -> Unit) {
     LaunchedEffect(Unit) {
         if (!LowData.on) app.hub.start()   // Datensparmodus: keine Dauerverbindung
         app.hub.events.collect {
+            // Erst Hilfs-Chats (Datei-Text-Teile, Schlüsselübertragung) als gelesen markieren, DANN zählen – sonst melden wir unsichtbare Nachrichten.
+            runCatching { app.repos.messenger.index() }
             app.session.refreshState()
-            if (!app.inForeground && app.prefs.notifications.value) Notifier.notifyUnread(app.context, app.session.state.value?.unreadChatMessageCount ?: 1)
+            val unread = app.session.state.value?.unreadChatMessageCount ?: 0
+            if (!app.inForeground && app.prefs.notifications.value && unread > app.prefs.lastNotifiedUnread) Notifier.notifyUnread(app.context, unread)
+            if (unread == 0 || app.inForeground) Notifier.cancel(app.context)
+            app.prefs.lastNotifiedUnread = unread
         }
     }
     val notify by app.prefs.notifications.collectAsState()
