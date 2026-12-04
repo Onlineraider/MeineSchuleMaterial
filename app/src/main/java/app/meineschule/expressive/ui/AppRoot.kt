@@ -1,5 +1,6 @@
 package app.meineschule.expressive.ui
 
+import app.meineschule.expressive.net.LowData
 import androidx.compose.animation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -48,7 +49,7 @@ fun AppRoot(locked: Boolean, onUnlock: () -> Unit) {
     var attempt by remember { mutableIntStateOf(0) }
     LaunchedEffect(attempt) { error = null; try { app.session.bootstrap() } catch (e: Throwable) { error = e.asApi() } }
     LaunchedEffect(Unit) {
-        if (!app.meineschule.expressive.net.LowData.on) app.hub.start()   // Datensparmodus: keine Dauerverbindung
+        if (!LowData.on) app.hub.start()   // Datensparmodus: keine Dauerverbindung
         app.hub.events.collect {
             app.session.refreshState()
             if (!app.inForeground && app.prefs.notifications.value) Notifier.notifyUnread(app.context, app.session.state.value?.unreadChatMessageCount ?: 1)
