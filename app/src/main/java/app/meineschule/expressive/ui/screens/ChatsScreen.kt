@@ -1,5 +1,6 @@
 package app.meineschule.expressive.ui.screens
 
+import app.meineschule.expressive.net.LowData
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,7 +40,7 @@ fun ChatsScreen(nav: NavHostController) {
     val cats = rememberLoader(gen) { runCatching { app.repos.messenger.categories() }.getOrDefault(emptyList()) }
     val loader = rememberLoader(gen, debounced, category) { app.repos.messenger.index(search = debounced.takeIf { it.isNotEmpty() }, category = category) }
     // Liste alle 20 s aktualisieren (wie die Web-App) und bei SignalR-Ereignissen
-    LaunchedEffect(gen) { while (isActive) { delay(app.meineschule.expressive.net.LowData.poll(20_000)); loader.reload() } }
+    LaunchedEffect(gen) { while (isActive) { delay(LowData.poll(20_000)); loader.reload() } }
     LaunchedEffect(Unit) { app.hub.events.collect { loader.reload() } }
     fun act(msg: String? = null, block: suspend () -> Unit) = scope.launch { try { block(); msg?.let { snack.showSnackbar(it) }; loader.reload() } catch (e: Throwable) { snack.showSnackbar(e.asApi().userText) } }
 

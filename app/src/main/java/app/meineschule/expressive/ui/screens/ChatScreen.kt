@@ -1,5 +1,6 @@
 package app.meineschule.expressive.ui.screens
 
+import app.meineschule.expressive.net.LowData
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -213,7 +214,7 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
     LaunchedEffect(e2st.on, e2st.cur) { if (e2ok && e2st.cur != null) ctl.loadInitial() }
 
     // Aktualisierung alle 15 s, solange der Chat sichtbar ist (die Web-App nutzt dasselbe Verfahren), plus SignalR-Ereignis, falls verfügbar
-    LaunchedEffect(chatId) { while (isActive) { delay(app.meineschule.expressive.net.LowData.poll(15_000)); ctl.refresh() } }
+    LaunchedEffect(chatId) { while (isActive) { delay(LowData.poll(15_000)); ctl.refresh() } }
     LaunchedEffect(chatId) { app.hub.events.collect { if (it.chatId == chatId) ctl.refresh() } }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
