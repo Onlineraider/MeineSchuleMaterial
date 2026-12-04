@@ -158,7 +158,13 @@ class Repos(private val api: ApiClient, private val portal: PortalClient, val e2
             val results = listOf(base.await()) + per.map { it.await() }
             if (results.all { it.isFailure }) throw results.first().exceptionOrNull()!!
             results.flatMap { it.getOrDefault(emptyList()) }.distinctBy { it.id }.sortedByDescending { it.from ?: it.created ?: "" } }
-        suspend fun detail(id: String, lang: String?): MediaItem = J(api.get(api.scoped("Media/Detail/${seg(id)}${q("lang" to lang)}"))).toMedia()
+        /** Die Detail-Antwort enthält weder Ersteller noch Aufrufe – beides steht nur in der Liste (`Media/Index`). */
+        suspend fun detail(id: String, lang: String?): MediaItem {
+            val d = J(api.get(api.scoped("Media/Detail/${seg(id)}${q("lang" to lang)}"))).toMedia()
+            if (d.creator != null && d.views != null) return d
+            val l = runCatching { index().firstOrNull { it.id == id } }.getOrNull() ?: return d
+            return d.copy(creator = d.creator ?: l.creator, views = d.views ?: l.views)
+        }
         suspend fun confirm(id: String) { api.post(api.scoped("Media/Confirm/${seg(id)}"), buildJsonObject {}) }
         suspend fun toggleLike(id: String) { api.post(api.scoped("Media/ToggleLike/${seg(id)}"), buildJsonObject {}) }
         fun imageUrl(id: String, w: Int = 512) = api.web("Media/Image/${seg(id)}?w=${app.meineschule.expressive.net.LowData.width(w)}")

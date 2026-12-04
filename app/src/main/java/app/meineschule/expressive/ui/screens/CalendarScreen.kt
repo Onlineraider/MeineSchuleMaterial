@@ -124,7 +124,7 @@ private enum class CalMode(val label: String) { Month("Monat"), Week("Woche"), A
 
 @Composable private fun EventRow(e: CalendarEvent, i: Int, n: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    GroupedItem(i, n, e.title, modifier = modifier, supporting = listOfNotNull(if (e.allDay) "Ganztägig" else Dates.parse(e.start)?.let { Dates.time(it) }, e.location, e.category).joinToString(" · "),
+    GroupedItem(i, n, e.title, modifier = modifier, supporting = listOfNotNull(if (e.allDay) "Ganztägig" else Dates.parse(e.start)?.let { Dates.time(it) }, e.location, e.category, e.creator).joinToString(" · "),
         leading = { TileIcon(Icons.Rounded.Event, container = if (e.open) cs.tertiaryContainer else cs.secondaryContainer) },
         trailing = { if (e.open) AssistChip(onClick = onClick, label = { Text("Antwort offen") }) else if (e.accepted) Icon(Icons.Rounded.CheckCircle, "Zugesagt", tint = cs.primary) else if (e.declined) Icon(Icons.Rounded.Cancel, "Abgesagt", tint = cs.error) },
         onClick = onClick)
@@ -183,7 +183,7 @@ private class SelAnim(val bg: androidx.compose.ui.graphics.Color, val fg: androi
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val d = (detail.state as? UiState.Ready)?.data ?: e
             Text(d.title, style = MaterialTheme.typography.headlineMedium)
-            Text(listOfNotNull(Dates.parse(d.start)?.let { if (d.allDay) Dates.dayLong(it.toLocalDate()) else "${Dates.dayLong(it.toLocalDate())} · ${Dates.time(it)}" }, d.location, d.category).joinToString(" · "), color = cs.onSurfaceVariant)
+            Text(listOfNotNull(Dates.parse(d.start)?.let { if (d.allDay) Dates.dayLong(it.toLocalDate()) else "${Dates.dayLong(it.toLocalDate())} · ${Dates.time(it)}" }, d.location, d.category, d.creator?.let { "von $it" }).joinToString(" · "), color = cs.onSurfaceVariant)
             if (detail.state is UiState.Loading) SkeletonBox(Modifier.fillMaxWidth().height(60.dp)) else d.text?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
             (catchUp.state as? UiState.Ready)?.data?.let { cu ->
                 val miss = cu.missed.rows; val hours = miss.sumOf { it.hours }; val test = app.subjects.isTest(e.title)

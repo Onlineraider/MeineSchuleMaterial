@@ -52,7 +52,7 @@ fun MediaScreen(nav: NavHostController) {
 
 @Composable private fun MediaRow(i: Int, n: Int, m: MediaItem, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme; val open = m.confirmReceive && !m.confirmed
-    GroupedItem(i, n, m.title, supporting = listOfNotNull(Dates.parse(m.from ?: m.created)?.let { Dates.dayShort(it.toLocalDate()) }, m.creator).joinToString(" · ").ifBlank { null },
+    GroupedItem(i, n, m.title, supporting = listOfNotNull(Dates.parse(m.from ?: m.created)?.let { Dates.dayShort(it.toLocalDate()) }, m.creator, m.views?.let { "$it Aufrufe" }).joinToString(" · ").ifBlank { null },
         leading = { TileIcon(Icons.Rounded.Description) }, unread = open,
         trailing = {
             if (open) AssistChip(onClick = onClick, label = { Text("Bestätigen") }, leadingIcon = { Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) })
@@ -70,7 +70,7 @@ fun MediaDetailScreen(id: String, onBack: () -> Unit) {
         StateHost(loader, Modifier.padding(top = pad.calculateTopPadding())) { m ->
             LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item { LazyImage(app.repos.media.imageUrl(m.id, 1024), m.title, Modifier.fillMaxWidth().heightIn(max = 320.dp).clip(RoundedCornerShape(28.dp)), ContentScale.Crop) }
-                item { Text(listOfNotNull(Dates.parse(m.from ?: m.created)?.let { Dates.dayShort(it.toLocalDate()) }, m.creator).joinToString(" · "), color = cs.onSurfaceVariant) }
+                item { Text(listOfNotNull(Dates.parse(m.from ?: m.created)?.let { Dates.dayShort(it.toLocalDate()) }, m.creator?.let { "von $it" }).joinToString(" · "), color = cs.onSurfaceVariant) }
                 m.text?.let { item { Text(it, style = MaterialTheme.typography.bodyLarge) } }
                 item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(onClick = { act(if (m.liked) "Gefällt mir entfernt" else "Gefällt mir") { app.repos.media.toggleLike(id) } }, shapes = ButtonDefaults.shapes()) { Icon(if (m.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(if (m.liked) "Gefällt dir" else "Gefällt mir") }
