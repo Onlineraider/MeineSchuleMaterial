@@ -2,6 +2,8 @@ package app.meineschule.expressive.net
 
 import app.meineschule.expressive.core.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.serialization.json.*
 import okhttp3.*
@@ -36,10 +38,10 @@ class ApiClient(private val client: OkHttpClient, val origin: String) {
         return res
     }
 
-    private suspend fun json(builder: Request.Builder): JsonElement? = request(builder).use { r ->
+    private suspend fun json(builder: Request.Builder): JsonElement? = withContext(Dispatchers.IO) { request(builder).use { r ->
         val text = try { r.body?.string().orEmpty() } catch (e: IOException) { throw ApiException(ErrorKind.Network, "Netzwerkfehler", cause = e) }
         if (text.isBlank()) null else runCatching { Json.parseToJsonElement(text) }.getOrElse { JsonPrimitive(text) }
-    }
+    } }
 
     /**
      * Im Datensparmodus: gespeicherte Antwort zuerst (egal wie alt), Netzwerk nur bei Nutzer-Aktualisierung ([ForceNet]) oder wenn nichts gespeichert ist;
@@ -60,5 +62,5 @@ class ApiClient(private val client: OkHttpClient, val origin: String) {
         val body = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("file", Urls.safeFileName(fileName), bytes.toRequestBody(mime.toMediaType())).build()
         return json(Request.Builder().url(url).post(body))
     }
-    suspend fun bytes(url: String): ByteArray = request(Request.Builder().url(url).get().header("Accept", "*/*")).use { it.body?.bytes() ?: ByteArray(0) }
+    suspend fun bytes(url: String): ByteArray = withContext(Dispatchers.IO) { request(Request.Builder().url(url).get().header("Accept", "*/*")).use { try { it.body?.bytes() ?: ByteArray(0) } catch (e: IOException) { throw ApiException(ErrorKind.Network, "Netzwerkfehler", cause = e) } } }
 }

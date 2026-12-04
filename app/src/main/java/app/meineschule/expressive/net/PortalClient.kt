@@ -59,7 +59,9 @@ class PortalClient(private val api: ApiClient, base: OkHttpClient, private val o
     }
 
     /** JSON der Stundenplanwoche, die [date] enthält. [studentId] optional (Schüleransicht). */
-    suspend fun scheduleJson(school: String, date: LocalDate, studentId: String?, cog: String? = null, view: String? = null): JsonElement {
+    suspend fun scheduleJson(school: String, date: LocalDate, studentId: String?, cog: String? = null, view: String? = null): JsonElement =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { scheduleJsonImpl(school, date, studentId, cog, view) }
+    private suspend fun scheduleJsonImpl(school: String, date: LocalDate, studentId: String?, cog: String?, view: String?): JsonElement {
         suspend fun fetch(): JsonElement {
             val url = "$origin/${Urls.seg(school)}/schedule".toHttpUrl().newBuilder().addQueryParameter("handler", "Schedule").addQueryParameter("date", date.toString())
                 .addQueryParameter("cog", cog.orEmpty()).addQueryParameter("t", "").addQueryParameter("s", studentId.orEmpty()).addQueryParameter("view", view.orEmpty()).build()
@@ -86,7 +88,8 @@ class PortalClient(private val api: ApiClient, base: OkHttpClient, private val o
     }
 
     /** HTML der Portal-Seite „Stundenplan/Vertretungen“ für einen Tag (Tabelle „Änderungen“ + Hinweise). Wird in [ChangesParser] ausgewertet. */
-    suspend fun changesHtml(school: String, date: LocalDate): String {
+    suspend fun changesHtml(school: String, date: LocalDate): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { changesHtmlImpl(school, date) }
+    private suspend fun changesHtmlImpl(school: String, date: LocalDate): String {
         suspend fun fetch(): String {
             val url = "$origin/${Urls.seg(school)}/schedule".toHttpUrl().newBuilder().addQueryParameter("date", date.toString()).addQueryParameter("cog", "").addQueryParameter("t", "").addQueryParameter("s", "").addQueryParameter("view", "").build()
             getFollowing(url).use { r -> val t = r.body?.string().orEmpty(); if (!r.isSuccessful || !t.contains("<", false)) throw ApiException(ErrorKind.Forbidden, "Portal hat keine Seite geliefert"); return t }

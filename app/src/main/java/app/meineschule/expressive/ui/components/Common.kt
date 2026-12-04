@@ -71,7 +71,7 @@ class Loader<T>(private val scope: CoroutineScope, private val load: suspend () 
     private fun run(force: Boolean) {
         job?.cancel(); refreshing = true
         job = scope.launch {
-            try { val probe = app.meineschule.expressive.net.CacheProbe(); val v = kotlinx.coroutines.withContext(if (force) probe + app.meineschule.expressive.net.ForceNet() else probe) { load() }; state = UiState.Ready(v); cachedAt = probe.oldest }
+            try { val probe = app.meineschule.expressive.net.CacheProbe(); val v = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO + (if (force) probe + app.meineschule.expressive.net.ForceNet() else probe)) { load() }; state = UiState.Ready(v); cachedAt = probe.oldest }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Throwable) { if (state !is UiState.Ready) state = UiState.Failed(e.asApi()) }
             finally { refreshing = false }
