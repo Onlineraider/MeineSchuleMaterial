@@ -28,7 +28,8 @@ android {
         storeFile = file(ksPath); storePassword = System.getenv("MSD_KEYSTORE_PASSWORD"); keyAlias = System.getenv("MSD_KEY_ALIAS"); keyPassword = System.getenv("MSD_KEY_PASSWORD")
     } }
     buildTypes {
-        release { if (ksPath != null) signingConfig = signingConfigs.getByName("release"); isMinifyEnabled = true; isShrinkResources = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro") }
+        release { if (ksPath != null) signingConfig = signingConfigs.getByName("release"); // R8 vorerst aus: die verkleinerte Release-APK startete nicht (Ursache ohne Logcat unklar), die unverkleinerte verhält sich wie Debug.
+            isMinifyEnabled = false; isShrinkResources = false; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro") }
         debug { applicationIdSuffix = ".debug"; versionNameSuffix = "-debug" }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
