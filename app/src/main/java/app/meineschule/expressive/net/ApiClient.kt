@@ -15,7 +15,7 @@ import java.io.IOException
 class ApiClient(private val client: OkHttpClient, val origin: String) {
     /** Dauerhafter Antwort-Speicher für den Datensparmodus (gesetzt vom AppContainer). */
     @Volatile var cache: ResponseCache? = null
-    private val noCache = Regex("Messenger/(Items|UserInfo|Info)/|Messenger/UserInfo|OneTimeToken|Auth")
+    private val noCache = Regex("Messenger/Chat/|Messenger/UserInfo|OneTimeToken|Auth")
     /** Aktueller Schul-Tag (Auth.School). Wird bei Schulwechsel gesetzt. */
     @Volatile var school: String? = null
     private val api = "$origin/Api/v1.0"

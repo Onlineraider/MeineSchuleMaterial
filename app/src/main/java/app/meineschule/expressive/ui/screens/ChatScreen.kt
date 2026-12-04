@@ -280,6 +280,7 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
                             if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1) } } },
                     actions = {
                         if (e2ok) IconButton({ e2dlg = true }) { Icon(if (e2st.on) Icons.Rounded.Lock else Icons.Rounded.LockOpen, "Verschlüsselung", tint = if (e2st.on) cs.primary else cs.onSurfaceVariant) }
+                        if (LowData.on) IconButton({ ctl.refresh() }) { Icon(Icons.Rounded.Refresh, "Chat aktualisieren") }
                         IconButton({ find = !find; if (!find) query = "" }) { Icon(Icons.Rounded.Search, "Im Verlauf suchen") }
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Weitere Optionen") }
                         DropdownMenu(menu, { menu = false }) {

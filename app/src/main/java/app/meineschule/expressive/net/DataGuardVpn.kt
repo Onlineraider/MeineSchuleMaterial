@@ -15,7 +15,9 @@ class DataGuardVpn : VpnService() {
     private var worker: Thread? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == ACTION_STOP) { stop(); stopSelf(); return START_NOT_STICKY }
+        // Neustart durch das System (intent == null), obwohl der Nutzer den Wächter ausgeschaltet hat → nicht wieder aufbauen.
+        if (intent == null && (application as? app.meineschule.expressive.MsdApp)?.container?.prefs?.dataGuard?.value != true) { stop(); stopSelf(); return START_NOT_STICKY }
         if (tun == null) {
             tun = try {
                 Builder().setSession("MeineSchule Datenwächter")
@@ -37,7 +39,8 @@ class DataGuardVpn : VpnService() {
 
     override fun onRevoke() { stop(); super.onRevoke() }
     override fun onDestroy() { stop(); super.onDestroy() }
-    private fun stop() { running = false; worker?.interrupt(); runCatching { tun?.close() }; tun = null }
+    // Wichtig: Das System hält den Dienst gebunden, stopSelf() allein beendet das VPN nicht – der Tunnel muss selbst geschlossen werden.
+    private fun stop() { running = false; worker?.interrupt(); worker = null; runCatching { tun?.close() }; tun = null }
 
     companion object {
         const val ACTION_STOP = "stop"
