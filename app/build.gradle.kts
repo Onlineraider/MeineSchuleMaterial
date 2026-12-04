@@ -17,12 +17,18 @@ android {
         applicationId = "app.meineschule.expressive"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        // Release-Workflow setzt die Version aus dem Git-Tag (vX.Y.Z → versionName X.Y.Z, versionCode X*10000+Y*100+Z).
+        versionCode = providers.gradleProperty("app.versionCode").orNull?.toInt() ?: 1
+        versionName = providers.gradleProperty("app.versionName").orNull ?: "0.1.0"
         buildConfigField("String", "MSD_ORIGIN", "\"${cfg("msd.origin").trimEnd('/')}\"")
     }
+    // Signatur nur, wenn der Schlüssel per Umgebungsvariablen übergeben wird (Release-Workflow); sonst entsteht eine unsignierte Release-APK.
+    val ksPath = System.getenv("MSD_KEYSTORE")
+    signingConfigs { if (ksPath != null) create("release") {
+        storeFile = file(ksPath); storePassword = System.getenv("MSD_KEYSTORE_PASSWORD"); keyAlias = System.getenv("MSD_KEY_ALIAS"); keyPassword = System.getenv("MSD_KEY_PASSWORD")
+    } }
     buildTypes {
-        release { isMinifyEnabled = true; isShrinkResources = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro") }
+        release { if (ksPath != null) signingConfig = signingConfigs.getByName("release"); isMinifyEnabled = true; isShrinkResources = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro") }
         debug { applicationIdSuffix = ".debug"; versionNameSuffix = "-debug" }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
