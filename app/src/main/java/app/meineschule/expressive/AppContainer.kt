@@ -120,7 +120,7 @@ class AppContainer(val context: Context) {
     val auth = AuthManager(plain, "$origin/Api/v1.0", prefs.appId, store, scope)
     val originHost: String = origin.substringAfter("://").substringBefore('/').substringBefore(':')
     val authedClient = Http.authed(plain, auth, originHost)      // Bearer nur für die eigene Origin (auch für Coil)
-    val api = ApiClient(authedClient, origin)
+    val api = ApiClient(authedClient, origin).also { it.cache = app.meineschule.expressive.net.ResponseCache(java.io.File(context.filesDir, "rcache")) }
     val portal = PortalClient(api, plain, origin)                // Cookie-Portal: bewusst OHNE Bearer-Interceptor
     val e2e = E2eStore(context)
     val repos = Repos(api, portal, e2e)
@@ -156,6 +156,7 @@ class Session(private val c: AppContainer) {
         generation.update { it + 1 }
         coroutineScope { launch { school.value = runCatching { c.repos.school.index() }.getOrNull() }; launch { state.value = runCatching { c.repos.school.state() }.getOrNull() } }
         val st = school.value?.students.orEmpty(); val gen = generation.value
+        if (app.meineschule.expressive.net.LowData.on) return   // Datensparmodus: keine Hintergrund-Vorabrufe
         c.scope.launch { st.take(3).forEach { s -> runCatching { c.subjects.sync(s.id) } } }
         c.scope.launch { runCatching { c.contacts.harvest(st, c.repos.messenger.index()) }; if (generation.value != gen) c.contacts.reset() }
     }

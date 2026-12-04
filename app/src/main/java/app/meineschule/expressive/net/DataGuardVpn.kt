@@ -41,7 +41,8 @@ class DataGuardVpn : VpnService() {
 
     companion object {
         const val ACTION_STOP = "stop"
-        @Volatile var running = false
+        val state = kotlinx.coroutines.flow.MutableStateFlow(false)
+        var running: Boolean get() = state.value; set(v) { state.value = v }
         /** `null` = Berechtigung vorhanden; sonst Intent für die System-Abfrage. */
         fun permissionIntent(ctx: Context): Intent? = VpnService.prepare(ctx)
         fun start(ctx: Context) { ctx.startService(Intent(ctx, DataGuardVpn::class.java)) }

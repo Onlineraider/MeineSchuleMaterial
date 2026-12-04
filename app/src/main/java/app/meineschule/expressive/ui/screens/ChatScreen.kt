@@ -210,11 +210,11 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
     // Ende-zu-Ende-Verschlüsselung (nur 1:1-Chats): Schlüsselaustausch im Hilfs-Chat, siehe docs/e2e.md
     val e2s = app.e2e; val e2ver by e2s.version.collectAsState(); val e2pend by e2s.pending.collectAsState(); var e2ok by remember(chatId) { mutableStateOf(false) }; var e2dlg by remember { mutableStateOf(false) }
     val e2st = remember(e2ver, chatId) { e2s.state(chatId) }; val e2pending = e2pend[chatId.lowercase()]
-    LaunchedEffect(chatId) { e2ok = runCatching { app.repos.messenger.e2eAvailable(chatId) }.getOrDefault(false); if (e2ok) while (isActive) { runCatching { app.repos.messenger.e2eSync(chatId) }; delay(12_000) } }
+    LaunchedEffect(chatId) { if (LowData.on) return@LaunchedEffect; e2ok = runCatching { app.repos.messenger.e2eAvailable(chatId) }.getOrDefault(false); if (e2ok) while (isActive) { runCatching { app.repos.messenger.e2eSync(chatId) }; delay(12_000) } }
     LaunchedEffect(e2st.on, e2st.cur) { if (e2ok && e2st.cur != null) ctl.loadInitial() }
 
     // Aktualisierung alle 15 s, solange der Chat sichtbar ist (die Web-App nutzt dasselbe Verfahren), plus SignalR-Ereignis, falls verfügbar
-    LaunchedEffect(chatId) { while (isActive) { delay(LowData.poll(15_000)); ctl.refresh() } }
+    LaunchedEffect(chatId) { while (isActive && !LowData.on) { delay(15_000); ctl.refresh() } }
     LaunchedEffect(chatId) { app.hub.events.collect { if (it.chatId == chatId) ctl.refresh() } }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult

@@ -62,12 +62,16 @@ sealed interface UiState<out T> {
 class Loader<T>(private val scope: CoroutineScope, private val load: suspend () -> T) {
     var state by mutableStateOf<UiState<T>>(UiState.Loading); private set
     var refreshing by mutableStateOf(false); private set
+    /** Zeitpunkt der ältesten gespeicherten Antwort, die für diese Ansicht benutzt wurde (nur Datensparmodus), sonst null. */
+    var cachedAt by mutableStateOf<Long?>(null); private set
     private var job: Job? = null
-    init { reload() }
-    fun reload() {
+    init { run(false) }
+    /** Nutzer-Aktualisierung: im Datensparmodus ein echter Netzwerkabruf. */
+    fun reload() = run(true)
+    private fun run(force: Boolean) {
         job?.cancel(); refreshing = true
         job = scope.launch {
-            try { state = UiState.Ready(load()) }
+            try { val probe = app.meineschule.expressive.net.CacheProbe(); val v = kotlinx.coroutines.withContext(if (force) probe + app.meineschule.expressive.net.ForceNet() else probe) { load() }; state = UiState.Ready(v); cachedAt = probe.oldest }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Throwable) { if (state !is UiState.Ready) state = UiState.Failed(e.asApi()) }
             finally { refreshing = false }
@@ -97,7 +101,12 @@ class Loader<T>(private val scope: CoroutineScope, private val load: suspend () 
         when (val s = loader.state) {
             UiState.Loading -> skeleton()
             is UiState.Failed -> ErrorState(s.error, onRetry = { loader.reload() })
-            is UiState.Ready -> if (isEmpty(s.data)) empty() else content(s.data)
+            is UiState.Ready -> Column(Modifier.fillMaxSize()) {
+                loader.cachedAt?.let { ts -> Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Gespeichert · Stand " + java.time.Instant.ofEpochMilli(ts).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM. HH:mm")), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton({ loader.reload() }) { Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Aktualisieren") } } }
+                Box(Modifier.weight(1f).fillMaxWidth()) { if (isEmpty(s.data)) empty() else content(s.data) }
+            }
         }
         }
         PullToRefreshDefaults.LoadingIndicator(state = pull, isRefreshing = refreshing, modifier = Modifier.align(Alignment.TopCenter))

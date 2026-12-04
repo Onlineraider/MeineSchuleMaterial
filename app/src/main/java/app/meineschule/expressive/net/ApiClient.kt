@@ -2,6 +2,7 @@ package app.meineschule.expressive.net
 
 import app.meineschule.expressive.core.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.serialization.json.*
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
@@ -10,6 +11,9 @@ import java.io.IOException
 
 /** Zentraler API-Client: Basis-URL, Bearer (via Interceptor), JSON, einheitliche Fehler, Cancellation, Timeouts. */
 class ApiClient(private val client: OkHttpClient, val origin: String) {
+    /** Dauerhafter Antwort-Speicher für den Datensparmodus (gesetzt vom AppContainer). */
+    @Volatile var cache: ResponseCache? = null
+    private val noCache = Regex("Messenger/(Items|UserInfo|Info)/|Messenger/UserInfo|OneTimeToken|Auth")
     /** Aktueller Schul-Tag (Auth.School). Wird bei Schulwechsel gesetzt. */
     @Volatile var school: String? = null
     private val api = "$origin/Api/v1.0"
@@ -33,11 +37,21 @@ class ApiClient(private val client: OkHttpClient, val origin: String) {
     }
 
     private suspend fun json(builder: Request.Builder): JsonElement? = request(builder).use { r ->
-        val text = r.body?.string().orEmpty()
+        val text = try { r.body?.string().orEmpty() } catch (e: IOException) { throw ApiException(ErrorKind.Network, "Netzwerkfehler", cause = e) }
         if (text.isBlank()) null else runCatching { Json.parseToJsonElement(text) }.getOrElse { JsonPrimitive(text) }
     }
 
-    suspend fun get(url: String): JsonElement? = json(Request.Builder().url(url).get())
+    /**
+     * Im Datensparmodus: gespeicherte Antwort zuerst (egal wie alt), Netzwerk nur bei Nutzer-Aktualisierung ([ForceNet]) oder wenn nichts gespeichert ist;
+     * bei Netzwerkfehler gilt die gespeicherte Antwort als Rückfall.
+     */
+    suspend fun get(url: String): JsonElement? {
+        val c = cache; val use = LowData.on && c != null && !noCache.containsMatchIn(url)
+        val ctx = currentCoroutineContext()
+        if (use && ctx[ForceNet] == null) c!!.read(url)?.let { ctx[CacheProbe]?.hit(it.ts); return it.value }
+        return try { json(Request.Builder().url(url).get()).also { if (use) c!!.write(url, it) } }
+        catch (e: ApiException) { if (use && e.kind == ErrorKind.Network) c!!.read(url)?.let { ctx[CacheProbe]?.hit(it.ts); return it.value }; throw e }
+    }
     suspend fun post(url: String, body: JsonElement? = null): JsonElement? =
         json(Request.Builder().url(url).post((body?.toString() ?: "").toRequestBody(jsonMt)))
     suspend fun patch(url: String, body: JsonElement): JsonElement? = json(Request.Builder().url(url).patch(body.toString().toRequestBody(jsonMt)))

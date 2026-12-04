@@ -46,6 +46,7 @@ class PollWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     override suspend fun doWork(): Result {
         val c = (applicationContext as MsdApp).container
         if (c.inForeground) return Result.success()
+        if (app.meineschule.expressive.net.LowData.on) return Result.success()   // Datensparmodus: keine Hintergrundabfragen
         if (!c.auth.isSignedIn && !c.auth.restore()) return Result.success()
         return try {
             if (c.api.school == null) c.api.school = c.prefs.school.value ?: c.auth.savedSchool

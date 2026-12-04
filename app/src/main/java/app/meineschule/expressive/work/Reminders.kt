@@ -45,6 +45,7 @@ class TestReminderWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
     override suspend fun doWork(): Result {
         val c = (applicationContext as MsdApp).container
         if (!c.prefs.testReminders.value) return Result.success()
+        if (app.meineschule.expressive.net.LowData.on) return Result.success()   // Datensparmodus: keine Hintergrundabfragen
         val now = LocalTime.now(); if (now.hour < 7 || now.hour >= 21) return Result.success()      // nachts keine Benachrichtigungen
         if (!c.auth.isSignedIn && !c.auth.restore()) return Result.success()
         return try {
@@ -84,6 +85,7 @@ class PlanChangeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
     override suspend fun doWork(): Result {
         val c = (applicationContext as MsdApp).container
         if (!c.prefs.planChanges.value) return Result.success()
+        if (app.meineschule.expressive.net.LowData.on) return Result.success()   // Datensparmodus: keine Hintergrundabfragen
         val now = LocalTime.now(); if (now.hour < 7 || now.hour >= 21) return Result.success()
         if (!c.auth.isSignedIn && !c.auth.restore()) return Result.success()
         return try {

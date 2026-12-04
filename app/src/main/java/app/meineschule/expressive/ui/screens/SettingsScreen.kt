@@ -44,6 +44,8 @@ fun fullLogout(app: AppContainer) {
     app.hub.stop()
     Notifier.schedule(app.context, false)
     Files.clearCache(app.context)
+    app.api.cache?.clear()
+    DataGuardVpn.stop(app.context); app.prefs.setDataGuard(false)
     app.session.clear()
     app.auth.logout()            // setzt den Zustand auf „abgemeldet“ → Login-Bildschirm; löscht gespeicherte Sitzung
     app.prefs.setSchool(null)
@@ -99,14 +101,15 @@ fun SettingsScreen(onBack: () -> Unit, nav: androidx.navigation.NavHostControlle
             item { SectionTitle("Datensparen") }
             item {
                 val low by app.prefs.lowData.collectAsState(); val guard by app.prefs.dataGuard.collectAsState()
-                var guardOn by remember { mutableStateOf(DataGuardVpn.running) }
+                val guardOn by DataGuardVpn.state.collectAsState()
                 val vpnLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-                    if (r.resultCode == android.app.Activity.RESULT_OK) { DataGuardVpn.start(ctx); app.prefs.setDataGuard(true); guardOn = true } else app.prefs.setDataGuard(false) }
+                    if (r.resultCode == android.app.Activity.RESULT_OK) { DataGuardVpn.start(ctx); app.prefs.setDataGuard(true) } else app.prefs.setDataGuard(false) }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SwitchRow("Datensparmodus (langsame Verbindung)", "Für sehr langsames Internet (ca. 64 kbit/s): Bilder und Vorschauen werden nur nach Tippen geladen, Avatare ausgeblendet, kleinere Bilder, seltener Aktualisieren, lange Timeouts und nur wenige Anfragen gleichzeitig.", low, true, Icons.Rounded.DataSaverOn) { app.prefs.setLowData(it) }
-                    if (low) SwitchRow("Datenwächter (lokales VPN)", "Sperrt das Internet für alle anderen Apps, nur MeineSchule darf online. Es gibt keine Gegenstelle, nichts wird umgeleitet oder mitgelesen. Andere Apps (Messenger, Updates, Streaming) haben solange kein Netz.", guard && guardOn, true, Icons.Rounded.Shield) { v ->
-                        if (v) { val i = DataGuardVpn.permissionIntent(ctx); if (i != null) vpnLauncher.launch(i) else { DataGuardVpn.start(ctx); app.prefs.setDataGuard(true); guardOn = true } }
-                        else { DataGuardVpn.stop(ctx); app.prefs.setDataGuard(false); guardOn = false } }
+                    SwitchRow("Datensparmodus (langsame Verbindung)", "Für sehr langsames Internet (ca. 64 kbit/s): Alles Geladene wird gespeichert und nicht automatisch neu geladen – du aktualisierst selbst („Aktualisieren“ bzw. nach unten ziehen). Bilder nur nach Tippen, keine Avatare, keine Dauerverbindung, keine Hintergrundabfragen und Benachrichtigungen, lange Timeouts, wenig parallele Anfragen.", low, true, Icons.Rounded.DataSaverOn) { app.prefs.setLowData(it); if (it) app.hub.stop() else app.hub.start() }
+                    if (low) ActionRow("Gespeicherte Daten löschen", "Löscht den Antwort-Speicher; beim nächsten Öffnen wird neu geladen.", Icons.Rounded.DeleteSweep) { app.api.cache?.clear(); android.widget.Toast.makeText(ctx, "Gelöscht", android.widget.Toast.LENGTH_SHORT).show() }
+                    if (low) SwitchRow("Datenwächter (lokales VPN)", "Sperrt das Internet für alle anderen Apps, nur MeineSchule darf online. Es gibt keine Gegenstelle, nichts wird umgeleitet oder mitgelesen. Andere Apps (Messenger, Updates, Streaming) haben solange kein Netz.", guardOn, true, Icons.Rounded.Shield) { v ->
+                        if (v) { val i = DataGuardVpn.permissionIntent(ctx); if (i != null) vpnLauncher.launch(i) else { DataGuardVpn.start(ctx); app.prefs.setDataGuard(true) } }
+                        else { DataGuardVpn.stop(ctx); app.prefs.setDataGuard(false) } }
                 }
             }
             item { SectionTitle("Stundenzeiten") }

@@ -7,6 +7,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.io.IOException
 import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Stundenplan über das separate, cookie-authentifizierte Webportal.
@@ -26,7 +29,12 @@ class PortalClient(private val api: ApiClient, base: OkHttpClient, private val o
     private val client = base.newBuilder().cookieJar(jar).followRedirects(false).followSslRedirects(false).build()
     @Volatile private var establishedFor: String? = null
 
+    private val mutex = Mutex(); @Volatile private var epoch = 0
     fun reset() { jar.clear(); establishedFor = null }
+    /** Sitzung genau einmal aufbauen (auch bei vielen gleichzeitigen Anfragen auf langsamem Netz). [staleEpoch]: Aufbau nur, wenn niemand sonst inzwischen neu aufgebaut hat. */
+    private suspend fun ensure(school: String, staleEpoch: Int? = null) = mutex.withLock {
+        if (establishedFor != school || (staleEpoch != null && staleEpoch == epoch)) { establish(school); epoch++ }
+    }
 
     private suspend fun getFollowing(start: HttpUrl, hops: Int = 6): Response {
         var url = start
@@ -62,10 +70,18 @@ class PortalClient(private val api: ApiClient, base: OkHttpClient, private val o
                 return Json.parseToJsonElement(text)
             }
         }
-        if (establishedFor != school) establish(school)
-        return try { fetch() } catch (e: ApiException) {
-            if (e.kind != ErrorKind.Forbidden) throw e
-            establish(school); fetch() // abgelaufene Portal-Sitzung: einmal neu aufbauen
+        val key = "portal:$school:$date:${studentId.orEmpty()}:${cog.orEmpty()}:${view.orEmpty()}"
+        val c = api.cache.takeIf { LowData.on }; val ctx = currentCoroutineContext()
+        if (c != null && ctx[ForceNet] == null) c.read(key)?.let { ctx[CacheProbe]?.hit(it.ts); it.value?.let { v -> return v } }
+        ensure(school); val ep = epoch
+        return try {
+            try { fetch() } catch (e: ApiException) {
+                if (e.kind != ErrorKind.Forbidden) throw e
+                ensure(school, ep); fetch() // abgelaufene Portal-Sitzung: einmal neu aufbauen
+            }.also { v -> if (c != null && app.meineschule.expressive.data.parseSchedule(v).days.isNotEmpty()) c.write(key, v) }
+        } catch (e: ApiException) {
+            if (c != null && e.kind == ErrorKind.Network) c.read(key)?.let { ctx[CacheProbe]?.hit(it.ts); it.value?.let { v -> return v } }
+            throw e
         }
     }
 
@@ -75,7 +91,7 @@ class PortalClient(private val api: ApiClient, base: OkHttpClient, private val o
             val url = "$origin/${Urls.seg(school)}/schedule".toHttpUrl().newBuilder().addQueryParameter("date", date.toString()).addQueryParameter("cog", "").addQueryParameter("t", "").addQueryParameter("s", "").addQueryParameter("view", "").build()
             getFollowing(url).use { r -> val t = r.body?.string().orEmpty(); if (!r.isSuccessful || !t.contains("<", false)) throw ApiException(ErrorKind.Forbidden, "Portal hat keine Seite geliefert"); return t }
         }
-        if (establishedFor != school) establish(school)
-        return try { fetch() } catch (e: ApiException) { if (e.kind != ErrorKind.Forbidden) throw e; establish(school); fetch() }
+        ensure(school); val ep = epoch
+        return try { fetch() } catch (e: ApiException) { if (e.kind != ErrorKind.Forbidden) throw e; ensure(school, ep); fetch() }
     }
 }
