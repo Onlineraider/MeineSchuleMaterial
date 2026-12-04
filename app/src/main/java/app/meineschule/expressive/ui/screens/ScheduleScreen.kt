@@ -1,6 +1,7 @@
 package app.meineschule.expressive.ui.screens
 
 import androidx.compose.animation.*
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
@@ -67,8 +68,9 @@ fun ScheduleScreen(onSubject: (String, String?) -> Unit = { _, _ -> }) {
                 WeekDropdown(weekStart, today, Modifier.weight(1f)) { weekStart = it; selected = it.plusDays((selected.dayOfWeek.value - 1).toLong().coerceIn(0, 4)) }
                 IconButton(onClick = { weekStart = weekStart.plusWeeks(1); selected = weekStart.plusDays((selected.dayOfWeek.value - 1).toLong()) }) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Nächste Woche") }
             }
-            Box(Modifier.padding(horizontal = 16.dp)) {
-                OutlinedButton({ pickerOpen = true }, Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Groups, null); Spacer(Modifier.width(8.dp)); Text(label, Modifier.weight(1f)); Icon(Icons.Rounded.ArrowDropDown, null) }
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.weight(1f)) {
+                OutlinedButton({ pickerOpen = true }, Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp)) { Icon(Icons.Rounded.Groups, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(label, Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis); Icon(Icons.Rounded.ArrowDropDown, null) }
                 DropdownMenu(pickerOpen, { pickerOpen = false }) {
                     @Composable fun item(t: String, sel: Boolean, indent: Boolean, onClick: () -> Unit) = DropdownMenuItem(text = { Text(t, Modifier.padding(start = if (indent) 12.dp else 0.dp)) }, onClick = { pickerOpen = false; onClick() }, trailingIcon = { RadioButton(sel, null) })
                     item("Vertretungen", target == null, false) { target = null }
@@ -77,8 +79,7 @@ fun ScheduleScreen(onSubject: (String, String?) -> Unit = { _, _ -> }) {
                     if (gr.isNotEmpty()) { Text("Gruppen", Modifier.padding(16.dp, 8.dp), style = MaterialTheme.typography.labelLarge); gr.forEach { c -> item(c.name, target == "G" to c.id, true) { target = "G" to c.id } } }
                 }
             }
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                SingleChoiceSegmentedButtonRow { PlanView.entries.forEachIndexed { i, v -> SegmentedButton(view == v, { view = v }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(if (v == PlanView.Day) "Tag" else "Woche") } } }
+            SingleChoiceSegmentedButtonRow { PlanView.entries.forEachIndexed { i, v -> SegmentedButton(view == v, { view = v }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(if (v == PlanView.Day) "Tag" else "Woche") } } }
             }
             if (view == PlanView.Day) PrimaryTabRow(selectedTabIndex = (selected.dayOfWeek.value - 1).coerceIn(0, 4), containerColor = cs.surface) {
                 (0..4).forEach { i -> val d = weekStart.plusDays(i.toLong()); Tab(selected = d == selected, onClick = { selected = d }, text = { Column(horizontalAlignment = Alignment.CenterHorizontally) { Text(Dates.weekday(d), fontWeight = FontWeight.Bold); Text(d.dayOfMonth.toString(), style = MaterialTheme.typography.labelSmall) } }) }
@@ -87,12 +88,10 @@ fun ScheduleScreen(onSubject: (String, String?) -> Unit = { _, _ -> }) {
             StateHost(loader, Modifier.weight(1f), isEmpty = { it.days.isEmpty() && it.infos.isEmpty() }, empty = { EmptyState(Icons.Rounded.EventAvailable, "Kein Stundenplan", "Für diese Woche liegt kein Stundenplan vor.") }) { sched ->
                 val ch = sched.changes()
                 Column {
-                    if (ch.isNotEmpty()) { val nx = ch.count { it.third.cancelled }; InfoBanner("Diese Woche: " + listOfNotNull(nx.takeIf { it > 0 }?.let { "$it Entfall" + if (it > 1) "e" else "" }, (ch.size - nx).takeIf { it > 0 }?.let { "$it Änderung" + if (it > 1) "en" else "" }).joinToString(" · "), Icons.Rounded.SwapHoriz, warn = true, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
                     val dayShown = sched.days.firstOrNull { it.date == selected }
                     LaunchedEffect(sched) { target?.takeIf { it.first == "S" }?.let { app.subjects.remember(it.second, sched) } }
                     LaunchedEffect(sched.startTimes) { if (sched.startTimes.isNotEmpty()) app.prefs.portalStarts = sched.startTimes.joinToString(",") }
                     val eff = app.prefs.effectiveTimes(sched.startTimes)
-                    if (view == PlanView.Day) sched.infoFor(selected).forEach { i -> listOfNotNull(i.public, i.teachers?.let { "Lehrkräfte: $it" }).forEach { t -> InfoBanner(t, Icons.Rounded.Info, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) } }
                     val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>(); val spatialF = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
                     val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>(); val fastFade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
                     AnimatedContent(targetState = view to selected, transitionSpec = {
@@ -100,7 +99,8 @@ fun ScheduleScreen(onSubject: (String, String?) -> Unit = { _, _ -> }) {
                         else { val dir = if (targetState.second >= initialState.second) 1 else -1
                             (slideInHorizontally(spatial) { it / 3 * dir } + fadeIn(fade)) togetherWith (slideOutHorizontally(spatial) { -it / 3 * dir } + fadeOut(fastFade)) }
                     }, label = "plan") { (v, d) ->
-                        if (v == PlanView.Day) DayView(sched.days.firstOrNull { it.date == d }, d, eff) { dd, sl, e -> detailOf = Triple(dd, sl, e) } else WeekView(sched, today, eff)
+                        val header: @Composable () -> Unit = { Column { if (ch.isNotEmpty()) { val nx = ch.count { it.third.cancelled }; InfoBanner("Diese Woche: " + listOfNotNull(nx.takeIf { it > 0 }?.let { "$it Entfall" + if (it > 1) "e" else "" }, (ch.size - nx).takeIf { it > 0 }?.let { "$it Änderung" + if (it > 1) "en" else "" }).joinToString(" · "), Icons.Rounded.SwapHoriz, warn = true, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) } if (v == PlanView.Day) sched.infoFor(selected).forEach { i -> listOfNotNull(i.public, i.teachers?.let { "Lehrkräfte: $it" }).forEach { t -> InfoBanner(t, Icons.Rounded.Info, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) } } } }
+                        if (v == PlanView.Day) DayView(sched.days.firstOrNull { it.date == d }, d, eff, header) { dd, sl, e -> detailOf = Triple(dd, sl, e) } else WeekView(sched, today, eff, header)
                     }
                 }
             }
@@ -115,21 +115,24 @@ fun ScheduleScreen(onSubject: (String, String?) -> Unit = { _, _ -> }) {
 
 @Composable private fun WeekDropdown(current: LocalDate, today: LocalDate, modifier: Modifier, onPick: (LocalDate) -> Unit) {
     var open by remember { mutableStateOf(false) }; val base = Dates.weekStart(today)
-    ExposedDropdownMenuBox(open, { open = it }, modifier) {
-        OutlinedTextField("KW ${Dates.isoWeek(current)} · ${Dates.range(current, current.plusDays(4))}", {}, readOnly = true, singleLine = true, label = { Text("Kalenderwoche") }, shape = RoundedCornerShape(16.dp),
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) }, modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth())
-        ExposedDropdownMenu(open, { open = false }) {
+    Box(modifier) {
+        OutlinedButton({ open = true }, Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp)) {
+            Icon(Icons.Rounded.CalendarMonth, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+            Text("KW ${Dates.isoWeek(current)} · ${Dates.range(current, current.plusDays(4))}", Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis); Icon(Icons.Rounded.ArrowDropDown, null)
+        }
+        DropdownMenu(open, { open = false }) {
             (-4L..8L).forEach { off -> val w = base.plusWeeks(off)
                 DropdownMenuItem(text = { Text("KW ${Dates.isoWeek(w)} · ${Dates.range(w, w.plusDays(4))}${if (off == 0L) " · Diese Woche" else ""}") }, onClick = { open = false; onPick(w) }) }
         }
     }
 }
 
-@Composable private fun DayView(day: ScheduleDay?, date: LocalDate, times: List<TimeRange>, onOpen: (ScheduleDay, Slot, LessonEntry) -> Unit) {
+@Composable private fun DayView(day: ScheduleDay?, date: LocalDate, times: List<TimeRange>, header: @Composable () -> Unit, onOpen: (ScheduleDay, Slot, LessonEntry) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val slots = day?.activeSlots.orEmpty()
-    if (slots.isEmpty()) { EmptyState(Icons.Rounded.EventAvailable, "Heute ist kein Unterricht eingetragen".replace("Heute", if (date == LocalDate.now()) "Heute" else Dates.dayLong(date)), "Genieße die freie Zeit."); return }
     LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        item { Box(Modifier.layout { m, c -> val p = m.measure(c.copy(maxWidth = c.maxWidth + 32.dp.roundToPx())); layout(c.maxWidth, p.height) { p.place(-16.dp.roundToPx(), 0) } }) { header() } }
+        if (slots.isEmpty()) { item { EmptyState(Icons.Rounded.EventAvailable, "Heute ist kein Unterricht eingetragen".replace("Heute", if (date == LocalDate.now()) "Heute" else Dates.dayLong(date)), "Genieße die freie Zeit.") }; return@LazyColumn }
         item { Text("${Dates.dayLong(date)} · ${day!!.lessonCount} Stunden", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 12.dp)) }
         if (date == LocalDate.now()) { val (cur, next) = LessonTimes.current(day, times); (cur ?: next)?.let { sl -> item { InfoBanner((if (cur != null) "Jetzt: " else "Als Nächstes: ") + sl.entries.joinToString(" / ") { it.subject }, Icons.Rounded.Schedule, modifier = Modifier.padding(bottom = 12.dp)) } } }
         slots.forEachIndexed { i, slot ->
@@ -199,11 +202,12 @@ private fun moveAt(d: LocalDate?, h: String?) = listOfNotNull(d?.let { Dates.wee
     }
 }
 
-@Composable private fun WeekView(sched: Schedule, today: LocalDate, times: List<TimeRange>) {
+@Composable private fun WeekView(sched: Schedule, today: LocalDate, times: List<TimeRange>, header: @Composable () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val days = sched.days.sortedBy { it.date }.take(5)
     val rows = days.maxOfOrNull { it.slots.size } ?: 0
     LazyColumn(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+        item { Box(Modifier.layout { m, c -> val p = m.measure(c.copy(maxWidth = c.maxWidth + 24.dp.roundToPx())); layout(c.maxWidth, p.height) { p.place(-12.dp.roundToPx(), 0) } }) { header() } }
         item { Row(Modifier.fillMaxWidth()) { Spacer(Modifier.width(28.dp)); days.forEach { d -> Box(Modifier.weight(1f).padding(2.dp).clip(RoundedCornerShape(12.dp)).background(if (d.date == today) cs.primary else cs.surfaceContainerHigh).padding(vertical = 8.dp), contentAlignment = Alignment.Center) { Text(Dates.weekday(d.date), style = MaterialTheme.typography.labelLarge, color = if (d.date == today) cs.onPrimary else cs.onSurface) } } } }
         items(rows) { r ->
             if (days.all { it.slots.getOrNull(r)?.entries.isNullOrEmpty() } && (r > 0)) return@items
@@ -254,6 +258,7 @@ private fun moveAt(d: LocalDate?, h: String?) = listOfNotNull(d?.let { Dates.wee
 }
 
 /** Vertretungsplan der Schule für den gewählten Tag (alle Klassen), standardmäßig auf die eigenen Klassen gefiltert. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable private fun SubstitutionView(res: Result<DayChanges>?, mine: List<String>, modifier: Modifier) {
     val cs = MaterialTheme.colorScheme; var onlyMine by remember { mutableStateOf(mine.isNotEmpty()) }
     Column(modifier) {
@@ -265,10 +270,21 @@ private fun moveAt(d: LocalDate?, h: String?) = listOfNotNull(d?.let { Dates.wee
                 LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp)) {
                     d.notes.forEach { n -> item { InfoBanner(n, Icons.Rounded.Info, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) } }
                     if (rows.isEmpty()) item { EmptyState(Icons.Rounded.CheckCircle, "Keine Vertretungen", if (onlyMine) "Für deine Klasse gibt es an diesem Tag keine Änderungen." else "Für diesen Tag sind keine Änderungen eingetragen.") }
-                    val groups = pairSwaps(rows, d.date) { it.move }
-                    itemsIndexed(groups) { i, g -> if (g.size == 2) { val (bg, fg) = cs.secondaryContainer to cs.onSecondaryContainer
-                        SwapCard(SwapPart(g[0].subject, g[0].teacher, g[0].room, g[0].move!!), SwapPart(g[1].subject, g[1].teacher, g[1].room, g[1].move!!), d.date, bg, fg, MsdShapes.listShape(i, groups.size), Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp).animateItem()) }
-                        else SubstitutionCard(g[0], i, groups.size, Modifier.animateItem()) }
+                    fun hourOf(r: ChangeRow): Int { val m = r.move; val h = if (m != null && m.toDate == d.date) m.toHours else if (m != null) m.fromHours else r.hours
+                        return h?.trim()?.takeWhile { it.isDigit() }?.toIntOrNull() ?: 99 }
+                    fun clsKey(c: String) = c.takeWhile { it.isDigit() }.toIntOrNull()?.let { it to c } ?: (99 to c)
+                    val perClass = rows.flatMap { r -> r.group.substringAfterLast(" > ").split(',').map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf("Ohne Klasse") }.map { it to r } }
+                        .groupBy({ it.first }, { it.second })
+                        .toSortedMap(compareBy<String>({ if (it in mine) 0 else 1 }, { clsKey(it).first }, { clsKey(it).second }))
+                    perClass.forEach { (cls, list) ->
+                        stickyHeader(key = "h:$cls") { Row(Modifier.fillMaxWidth().background(cs.surface).padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(cls, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text("${list.size} " + if (list.size == 1) "Änderung" else "Änderungen", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant) } }
+                        val groups = pairSwaps(list.sortedBy { hourOf(it) }, d.date) { it.move }
+                        itemsIndexed(groups, key = { i, g -> "$cls:$i:${g[0].hours}:${g[0].subject}" }) { i, g -> if (g.size == 2) { val (bg, fg) = cs.secondaryContainer to cs.onSecondaryContainer
+                            SwapCard(SwapPart(g[0].subject, g[0].teacher, g[0].room, g[0].move!!), SwapPart(g[1].subject, g[1].teacher, g[1].room, g[1].move!!), d.date, bg, fg, MsdShapes.listShape(i, groups.size), Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp).animateItem()) }
+                            else SubstitutionCard(g[0], i, groups.size, Modifier.animateItem(), showGroup = false) }
+                    }
                 }
             }
         }
@@ -297,7 +313,7 @@ internal fun kindIcon(k: ChangeKind) = when (k) { ChangeKind.Cancelled -> Icons.
 }
 
 /** Karte für eine Vertretung: Art der Änderung als farbiges Etikett, geänderte Werte „alt → neu“ groß, unveränderte klein, Hinweistext hervorgehoben. */
-@Composable private fun SubstitutionCard(r: ChangeRow, i: Int, n: Int, modifier: Modifier = Modifier) {
+@Composable private fun SubstitutionCard(r: ChangeRow, i: Int, n: Int, modifier: Modifier = Modifier, showGroup: Boolean = true) {
     val k = r.kind(); val (bg, fg) = kindColors(k)
     val big = r.hours.substringBefore(' ').ifBlank { "–" }.substringBefore('>').trim()
     val titleSubject = (if (r.cancelled) r.subject.substringBefore(" > ") else r.subject.substringAfterLast(" > ")).ifBlank { "Stunde" }
@@ -309,7 +325,7 @@ internal fun kindIcon(k: ChangeKind) = when (k) { ChangeKind.Cancelled -> Icons.
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 KindChip(k, fg); Spacer(Modifier.weight(1f))
-                if (r.group.isNotBlank()) Text(r.group.replace(" > ", " → "), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = fg)
+                if (showGroup && r.group.isNotBlank()) Text(r.group.replace(" > ", " → "), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = fg)
             }
             Text(titleSubject, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = fg, textDecoration = if (r.cancelled) TextDecoration.LineThrough else null)
             r.move?.let { m -> if (!r.cancelled) {
