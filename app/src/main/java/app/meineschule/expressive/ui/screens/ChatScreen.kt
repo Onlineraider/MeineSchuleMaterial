@@ -64,7 +64,7 @@ private fun tempId(): String { val a = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"; v
 /** Zustand/Logik eines Chats: Items → ItemsBefore → ItemsAfter, keine Duplikate, optimistisches Senden, Aktualisierung per Polling. */
 class ChatController(uiScope: CoroutineScope, private val repos: Repos, val chatId: String, private val cacheDir: java.io.File? = null) {
     /** Netzwerk, Entschlüsselung und Parsen laufen abseits des Hauptthreads (sonst „hängt“ die UI bei langsamem Netz). */
-    private val scope: CoroutineScope = uiScope + Dispatchers.Default
+    private val scope: CoroutineScope = CoroutineScope(uiScope.coroutineContext + Dispatchers.Default)
     sealed interface RefState { data class Loading(val have: Int, val total: Int) : RefState; data class Done(val file: TextFile.Decoded) : RefState; data class Error(val msg: String) : RefState }
     val refStates = mutableStateMapOf<String, RefState>()
     var sendProgress by mutableStateOf<Pair<Int, Int>?>(null); private set
