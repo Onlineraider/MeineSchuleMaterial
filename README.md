@@ -2,8 +2,6 @@
 
 Inoffizieller, moderner Client für **MeineSchule.digital**, gebaut ausschließlich auf der reverse-engineerten API-Dokumentation (`MSD-API-SPEC.md`). Nicht von Anbieter oder Schule geprüft.
 
-> **Ehrlicher Status:** Der Quellcode wurde in einer Umgebung ohne Android SDK und ohne Netzwerk geschrieben. Er wurde **nicht kompiliert, nicht ausgeführt und nicht gegen einen echten Server getestet.** Rechne beim ersten Build mit kleinen Compile-Korrekturen (v. a. bei den neuen Material‑3‑Expressive‑APIs, die sich zwischen Versionen ändern). Die Unit-Tests sind geschrieben, aber nicht gelaufen.
-
 ## Einrichten
 1. **Android Studio** (aktuell, Meerkat oder neuer) und JDK 17 installieren; Projektordner öffnen.
 2. In `local.properties` (nicht einchecken!) eintragen:
