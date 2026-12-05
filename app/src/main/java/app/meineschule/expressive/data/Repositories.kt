@@ -134,7 +134,7 @@ class Repos(private val api: ApiClient, private val portal: PortalClient, val e2
             // „Nachrichten verstecken“: Marker für normale Clients unsichtbar (docs/stealth.md). Verändert der Server die Zeichen → Option aus, Nachricht im Alt-Format neu senden.
             val hide = Stealth.hideMsg && (body.contains(E2e.MSG_START) || body.contains(E2e.KEY_START) || body.contains(TextFile.REF_START))
             val wire = if (hide) Stealth.conceal(body, if (body.contains(E2e.MSG_START)) E2e.LABEL else if (body.contains(E2e.KEY_START)) "🔑 Schlüsselaustausch" else "") else body
-            fun post(c: String) = J(api.post(api.scoped("Messenger/Chat/${seg(chatId)}/Create"), buildJsonObject { put("content", c); tempId?.let { put("tempId", it) }; replyTo?.let { put("replyToMessageId", it) } }))
+            suspend fun post(c: String) = J(api.post(api.scoped("Messenger/Chat/${seg(chatId)}/Create"), buildJsonObject { put("content", c); tempId?.let { put("tempId", it) }; replyTo?.let { put("replyToMessageId", it) } }))
             var resp = post(wire)
             if (hide && !Stealth.intact(resp.str("content").orEmpty(), wire)) { Stealth.autoOff(); resp.str("id", "messageId")?.let { runCatching { delete(chatId, listOf(it)) } }; resp = post(body) }
             return decMsg(chatId, resp.toMessage(meId)) }
