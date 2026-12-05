@@ -131,7 +131,13 @@ class Repos(private val api: ApiClient, private val portal: PortalClient, val e2
             if (st != null && content.isNotEmpty()) { val s = st.state(chatId)
                 if (s.want && st.pending.value[chatId.lowercase()]?.changed == true) error("Der Schlüssel deines Gegenübers hat sich geändert – bitte zuerst in den Verschlüsselungs-Details prüfen.")
                 if (s.on) body = st.encrypt(chatId, content) }
-            return decMsg(chatId, J(api.post(api.scoped("Messenger/Chat/${seg(chatId)}/Create"), buildJsonObject { put("content", body); tempId?.let { put("tempId", it) }; replyTo?.let { put("replyToMessageId", it) } })).toMessage(meId)) }
+            // „Nachrichten verstecken“: Marker für normale Clients unsichtbar (docs/stealth.md). Verändert der Server die Zeichen → Option aus, Nachricht im Alt-Format neu senden.
+            val hide = Stealth.hideMsg && (body.contains(E2e.MSG_START) || body.contains(E2e.KEY_START) || body.contains(TextFile.REF_START))
+            val wire = if (hide) Stealth.conceal(body, if (body.contains(E2e.MSG_START)) E2e.LABEL else if (body.contains(E2e.KEY_START)) "🔑 Schlüsselaustausch" else "") else body
+            fun post(c: String) = J(api.post(api.scoped("Messenger/Chat/${seg(chatId)}/Create"), buildJsonObject { put("content", c); tempId?.let { put("tempId", it) }; replyTo?.let { put("replyToMessageId", it) } }))
+            var resp = post(wire)
+            if (hide && !Stealth.intact(resp.str("content").orEmpty(), wire)) { Stealth.autoOff(); resp.str("id", "messageId")?.let { runCatching { delete(chatId, listOf(it)) } }; resp = post(body) }
+            return decMsg(chatId, resp.toMessage(meId)) }
         suspend fun upload(chatId: String, tempId: String, bytes: ByteArray, mime: String, name: String) { api.upload(api.scoped("Messenger/Chat/${seg(chatId)}/Upload/${seg(tempId)}"), bytes, mime, name) }
         suspend fun forward(chatId: String, messageId: String): Message = J(api.post(api.scoped("Messenger/Chat/${seg(chatId)}/Forward"), JsonPrimitive(messageId))).toMessage()
         suspend fun delete(chatId: String, ids: List<String>) { api.post(api.scoped("Messenger/Chat/${seg(chatId)}/Delete"), buildJsonObject { put("ids", JsonArray(ids.map { JsonPrimitive(it) })) }) }

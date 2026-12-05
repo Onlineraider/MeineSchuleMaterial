@@ -128,7 +128,9 @@ fun SettingsScreen(onBack: () -> Unit, nav: androidx.navigation.NavHostControlle
             }
             item { SectionTitle("Experimentell") }
             item { val tf by app.prefs.textFiles.collectAsState()
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { SwitchRow("Dateien als Text senden", "Wandelt eine Datei in Text-Nachrichten um (fast alle Unicode-Zeichen, mit Prüfsumme). Empfangen und Wiederherstellen solcher Nachrichten funktioniert immer, auch wenn dies aus ist. Server oder andere Apps können Zeichen verändern.", tf, true, Icons.Rounded.Science) { app.prefs.setTextFiles(it) }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { val hideMsg by app.prefs.hideMsg.collectAsState()
+                    SwitchRow("Nachrichten verstecken", "Verschlüsselte Nachrichten, Schlüsselaustausch und Datei-Verweise erscheinen im offiziellen Client nur als kurzer Text (🔒 Verschlüsselte Nachricht) statt als Zeichensalat – die technischen Daten stecken in unsichtbaren Zeichen (Stealth v1, kompatibel zum Web-Client). Kein Schutz, nur Tarnung; sichtbar bleiben die Nachrichten trotzdem. Ältere Clients ohne Stealth-Unterstützung sehen dann nur den kurzen Text.", hideMsg, true, Icons.Rounded.VisibilityOff) { app.prefs.setHideMsg(it) }
+                    SwitchRow("Dateien als Text senden", "Wandelt eine Datei in Text-Nachrichten um (fast alle Unicode-Zeichen, mit Prüfsumme). Empfangen und Wiederherstellen solcher Nachrichten funktioniert immer, auch wenn dies aus ist. Server oder andere Apps können Zeichen verändern.", tf, true, Icons.Rounded.Science) { app.prefs.setTextFiles(it) }
                     val cp by app.prefs.textPartCp.collectAsState(); val mb by app.prefs.textMaxMb.collectAsState()
                     if (tf) SettingsCard {
                     StepSlider("Maximale Dateigröße", listOf(1, 2, 5, 10, 20, 50, 100), mb, { "$it MB" }) { app.prefs.setTextMaxMb(it) }

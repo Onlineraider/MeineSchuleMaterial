@@ -93,6 +93,8 @@ class Prefs(ctx: Context) {
     fun setTextPartCp(n: Int) { textPartCp.value = n; sp.edit().putInt("textPartCp", n).apply() }
     /** Größte erlaubte Datei (MB) beim Senden als Text. */
     /** Kodierung beim Senden: "chars" = wenig Zeichen (Standard), "bytes" = wenig Daten, "auto" = bei Datensparmodus/getaktetem Netz wenig Daten, sonst wenig Zeichen. */
+    val hideMsg = MutableStateFlow(sp.getBoolean("hideMsg", false).also { app.meineschule.expressive.data.Stealth.hideMsg = it })
+    fun setHideMsg(v: Boolean) { hideMsg.value = v; app.meineschule.expressive.data.Stealth.hideMsg = v; sp.edit().putBoolean("hideMsg", v).apply() }
     val textMode = MutableStateFlow(sp.getString("textMode", "auto") ?: "auto")
     fun setTextMode(m: String) { textMode.value = m; sp.edit().putString("textMode", m).apply() }
     fun fewBytesNow(ctx: android.content.Context): Boolean = when (textMode.value) { "bytes" -> true; "chars" -> false; else -> runCatching { val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java); cm.isActiveNetworkMetered || cm.restrictBackgroundStatus == android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED }.getOrDefault(false) }
@@ -122,7 +124,7 @@ class AppContainer(val context: Context) {
     val authedClient = Http.authed(plain, auth, originHost)      // Bearer nur für die eigene Origin (auch für Coil)
     val api = ApiClient(authedClient, origin).also { it.cache = app.meineschule.expressive.net.ResponseCache(java.io.File(context.filesDir, "rcache")) }
     val portal = PortalClient(api, plain, origin)                // Cookie-Portal: bewusst OHNE Bearer-Interceptor
-    val e2e = E2eStore(context)
+    val e2e = E2eStore(context).also { app.meineschule.expressive.data.Stealth.onAutoOff = { prefs.setHideMsg(false) } }
     val repos = Repos(api, portal, e2e)
     val contacts = Contacts(repos)
     val subjects = Subjects(this)

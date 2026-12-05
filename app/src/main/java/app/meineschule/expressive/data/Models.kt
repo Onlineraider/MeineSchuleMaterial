@@ -68,7 +68,7 @@ fun J.toAttachment() = Attachment(str("id", "attachmentId").orEmpty(), (str("med
     str("mediaSize", "size"))
 
 fun J.toChat() = Chat(
-    id = str("id", "chatId").orEmpty(), name = str("name", "creatorUserDisplayName", "title") ?: "Unbenannt", teaser = str("contentTeaser"),
+    id = str("id", "chatId").orEmpty(), name = str("name", "creatorUserDisplayName", "title")?.let(Stealth::revealName) ?: "Unbenannt", teaser = str("contentTeaser")?.let(Stealth::reveal),
     unread = int("unReadCount", "unreadCount") ?: 0, pinned = bool("isPinned") == true, silent = bool("isSilent") == true,
     infoChannel = bool("isInfoChannel") == true || str("contentTeaser", "name")?.contains("infokanal", true) == true,
     categoryId = str("categoryId"), categoryName = obj("category")?.str("name"), canPost = bool("canPost") != false, isOwner = bool("isOwner") == true,
@@ -108,8 +108,8 @@ internal fun J.reactions(meId: String?): Pair<List<Reaction>, String?> {
 fun J.toMessage(meId: String? = null): Message {
     val (re, my) = reactions(meId)
     return Message(
-        id = str("id", "messageId").orEmpty(), tempId = str("tempId"), content = str("content").orEmpty(), at = str("created"), authorId = str("creatorUserId"), authorName = str("creatorUserDisplayName"),
-        own = bool("isFromMe"), replyId = str("replyToMessageId") ?: obj("replyToMessage")?.str("id", "messageId", "chatMessageId"), replyContent = obj("replyToMessage")?.let { it.str("content") ?: "Anhang" },
+        id = str("id", "messageId").orEmpty(), tempId = str("tempId"), content = Stealth.reveal(str("content").orEmpty()), at = str("created"), authorId = str("creatorUserId"), authorName = str("creatorUserDisplayName"),
+        own = bool("isFromMe"), replyId = str("replyToMessageId") ?: obj("replyToMessage")?.str("id", "messageId", "chatMessageId"), replyContent = obj("replyToMessage")?.let { it.str("content")?.let(Stealth::reveal) ?: "Anhang" },
         canDelete = bool("canDelete") == true, isRead = bool("isRead") != false, attachmentId = str("attachmentId"), attachmentName = str("attachmentName"), reactions = re, myVote = my,
     )
 }
