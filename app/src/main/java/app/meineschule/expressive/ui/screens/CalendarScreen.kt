@@ -84,7 +84,7 @@ fun CalendarScreen() {
                 if (shownMode == CalMode.Week) LaunchedEffect(selected, wStart) {
                     val keys = (0..6L).map { wStart.plusDays(it) }.filter { d -> idx.has(d) }
                     val target = keys.firstOrNull { it >= selected } ?: keys.lastOrNull()
-                    if (target != null && selected in wStart..wStart.plusDays(6)) { var idx = 1; for (d in keys) { if (d == target) break; idx += 1 + idx.on(d).size }; listState.animateScrollToItem(idx) }
+                    if (target != null && selected in wStart..wStart.plusDays(6)) { var pos = 1; for (d in keys) { if (d == target) break; pos += 1 + idx.on(d).size }; listState.animateScrollToItem(pos) }
                 }
                 LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
                     when (shownMode) {
