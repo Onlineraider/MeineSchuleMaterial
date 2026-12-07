@@ -37,6 +37,15 @@ private val CalendarEvent.accepted get() = confirmReceive && answer == 1
 private val CalendarEvent.declined get() = confirmReceive && answer == 2
 private fun CalendarEvent.on(d: LocalDate) = days()?.let { d >= it.start && d <= it.endInclusive } == true
 
+/** Einmal pro Terminliste aufgebaut: sortiert, Zeiträume vorberechnet, Termine je Tag zwischengespeichert (statt je Zelle/Frame neu zu parsen und zu filtern). */
+private class EventIndex(events: List<CalendarEvent>) {
+    val sorted: List<CalendarEvent> = events.sortedBy { Dates.parse(it.start) }
+    private val ranges = sorted.map { it.days() }
+    private val byDay = HashMap<LocalDate, List<CalendarEvent>>()
+    fun on(d: LocalDate): List<CalendarEvent> = byDay.getOrPut(d) { sorted.filterIndexed { i, _ -> ranges[i]?.let { r -> d >= r.start && d <= r.endInclusive } == true } }
+    fun has(d: LocalDate) = on(d).isNotEmpty()
+}
+
 @Composable
 fun CalendarScreen() {
     val app = LocalApp.current; val scope = rememberSafeScope(); val cs = MaterialTheme.colorScheme
@@ -61,7 +70,7 @@ fun CalendarScreen() {
                 SingleChoiceSegmentedButtonRow { CalMode.entries.forEachIndexed { i, m -> SegmentedButton(mode == m, { mode = m }, SegmentedButtonDefaults.itemShape(i, CalMode.entries.size)) { Text(m.label) } } }
             }
             StateHost(loader, Modifier.weight(1f)) { events ->
-                val sorted = events.sortedBy { Dates.parse(it.start) }
+                val idx = remember(events) { EventIndex(events) }; val sorted = idx.sorted
                 val anchor = when (mode) { CalMode.Month -> month.atDay(1); CalMode.Week -> weekStart; CalMode.Agenda -> LocalDate.of(2000, 1, 1) }
                 val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>(); val spatialF = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
                 val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>(); val fastFade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
@@ -73,18 +82,17 @@ fun CalendarScreen() {
                 val mMonth = YearMonth.from(anchorDate); val wStart = anchorDate
                 val listState = androidx.compose.foundation.lazy.rememberLazyListState()
                 if (shownMode == CalMode.Week) LaunchedEffect(selected, wStart) {
-                    val keys = (0..6L).map { wStart.plusDays(it) }.filter { d -> sorted.any { it.on(d) } }
+                    val keys = (0..6L).map { wStart.plusDays(it) }.filter { d -> idx.has(d) }
                     val target = keys.firstOrNull { it >= selected } ?: keys.lastOrNull()
-                    if (target != null && selected in wStart..wStart.plusDays(6)) { var idx = 1; for (d in keys) { if (d == target) break; idx += 1 + sorted.count { it.on(d) } }; listState.animateScrollToItem(idx) }
+                    if (target != null && selected in wStart..wStart.plusDays(6)) { var idx = 1; for (d in keys) { if (d == target) break; idx += 1 + idx.on(d).size }; listState.animateScrollToItem(idx) }
                 }
                 LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
                     when (shownMode) {
                         CalMode.Month -> {
-                            item { MonthGrid(mMonth, selected, events, onPick = { selected = it; if (YearMonth.from(it) != month) month = YearMonth.from(it) }) }
-                            val day = sorted.filter { it.on(selected) }
+                            item { MonthGrid(mMonth, selected, idx, onPick = { selected = it; if (YearMonth.from(it) != month) month = YearMonth.from(it) }) }
                             item {
                                 AnimatedContent(selected, transitionSpec = { (fadeIn(fade) + slideInVertically(spatial) { it / 8 }) togetherWith fadeOut(fastFade) using SizeTransform(clip = false) }, label = "day") { d ->
-                                    val dayEvents = sorted.filter { it.on(d) }
+                                    val dayEvents = idx.on(d)
                                     Column {
                                         SectionTitle(Dates.dayLong(d))
                                         if (dayEvents.isEmpty()) EmptyState(Icons.Rounded.EventAvailable, "Keine Termine für diesen Tag", "Wähle einen anderen Tag im Kalender.")
@@ -94,11 +102,11 @@ fun CalendarScreen() {
                             }
                         }
                         CalMode.Week -> {
-                            item { WeekStrip(wStart, selected, events) { selected = it } }
+                            item { WeekStrip(wStart, selected, idx) { selected = it } }
                             val days = (0..6L).map { wStart.plusDays(it) }
-                            if (days.none { d -> events.any { it.on(d) } }) item { EmptyState(Icons.Rounded.EventAvailable, "Keine Termine in dieser Woche", null) }
+                            if (days.none { d -> idx.has(d) }) item { EmptyState(Icons.Rounded.EventAvailable, "Keine Termine in dieser Woche", null) }
                             days.forEach { d ->
-                                val day = sorted.filter { it.on(d) }
+                                val day = idx.on(d)
                                 if (day.isNotEmpty()) {
                                     item(key = "d$d") { SectionTitle(Dates.dayLong(d) + if (d == LocalDate.now()) " · Heute" else "", Modifier.animateItem()) }
                                     itemsIndexed(day, key = { _, e -> "e$d${e.id}" }) { i, e -> EventRow(e, i, day.size, Modifier.animateItem()) { detail = e } }
@@ -142,20 +150,26 @@ private class SelAnim(val bg: androidx.compose.ui.graphics.Color, val fg: androi
     return SelAnim(bg, fg, corner, scale)
 }
 
-@Composable private fun WeekStrip(weekStart: LocalDate, selected: LocalDate, events: List<CalendarEvent>, onPick: (LocalDate) -> Unit) {
+@Composable private fun WeekStrip(weekStart: LocalDate, selected: LocalDate, idx: EventIndex, onPick: (LocalDate) -> Unit) {
     val cs = MaterialTheme.colorScheme; val today = LocalDate.now()
     Row(Modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(cs.surfaceContainer).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        (0..6L).forEach { o -> val d = weekStart.plusDays(o); val n = events.count { it.on(d) }; val sel = d == selected
-            val a = selAnim(sel, if (d == today) cs.primaryContainer else androidx.compose.ui.graphics.Color.Transparent, cs.onSurface)
-            Column(Modifier.weight(1f).graphicsLayer { scaleX = a.scale; scaleY = a.scale }.clip(RoundedCornerShape(a.corner.toInt().coerceIn(0, 50))).background(a.bg).clickable { onPick(d) }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(d.dayOfWeek.getDisplayName(TextStyle.SHORT, Dates.DE).take(2), style = MaterialTheme.typography.labelMedium, color = if (sel) a.fg else cs.onSurfaceVariant)
-                Text("${d.dayOfMonth}", style = MaterialTheme.typography.titleMedium, color = a.fg)
-                Text(if (n > 0) "$n" else "·", style = MaterialTheme.typography.labelSmall, color = if (sel) a.fg else if (n > 0) cs.tertiary else cs.outline)
-            } }
+        (0..6L).forEach { o -> val d = weekStart.plusDays(o)
+            WeekCell(d.dayOfWeek.getDisplayName(TextStyle.SHORT, Dates.DE).take(2), d.dayOfMonth, idx.on(d).size, d == selected, d == today, Modifier.weight(1f)) { onPick(d) } }
     }
 }
 
-@Composable private fun MonthGrid(month: YearMonth, selected: LocalDate, events: List<CalendarEvent>, onPick: (LocalDate) -> Unit) {
+/** Eigene Composable je Zelle: die Auswahl-Animation lässt nur diese Zelle neu zusammensetzen, nicht den ganzen Kalender. */
+@Composable private fun WeekCell(dow: String, day: Int, n: Int, sel: Boolean, isToday: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val a = selAnim(sel, if (isToday) cs.primaryContainer else androidx.compose.ui.graphics.Color.Transparent, cs.onSurface)
+    Column(modifier.graphicsLayer { scaleX = a.scale; scaleY = a.scale }.clip(RoundedCornerShape(a.corner.toInt().coerceIn(0, 50))).background(a.bg).clickable(onClick = onClick).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(dow, style = MaterialTheme.typography.labelMedium, color = if (sel) a.fg else cs.onSurfaceVariant)
+        Text("$day", style = MaterialTheme.typography.titleMedium, color = a.fg)
+        Text(if (n > 0) "$n" else "·", style = MaterialTheme.typography.labelSmall, color = if (sel) a.fg else if (n > 0) cs.tertiary else cs.outline)
+    }
+}
+
+@Composable private fun MonthGrid(month: YearMonth, selected: LocalDate, idx: EventIndex, onPick: (LocalDate) -> Unit) {
     val cs = MaterialTheme.colorScheme; val first = month.atDay(1); val lead = (first.dayOfWeek.value - 1); val today = LocalDate.now()
     Column(Modifier.padding(horizontal = 12.dp).clip(RoundedCornerShape(28.dp)).background(cs.surfaceContainer).padding(12.dp)) {
         Row { DayOfWeek.entries.forEach { Text(it.getDisplayName(TextStyle.SHORT, Dates.DE).take(2), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center) } }
@@ -163,14 +177,19 @@ private class SelAnim(val bg: androidx.compose.ui.graphics.Color, val fg: androi
         repeat(rows) { r -> Row(Modifier.padding(top = 4.dp)) { repeat(7) { c ->
             val n = r * 7 + c - lead + 1
             if (n < 1 || n > month.lengthOfMonth()) Box(Modifier.weight(1f).aspectRatio(1f)) else {
-                val d = month.atDay(n); val has = events.any { it.on(d) }; val sel = d == selected
-                val a = selAnim(sel, if (d == today) cs.primaryContainer else androidx.compose.ui.graphics.Color.Transparent, cs.onSurface)
-                Box(Modifier.weight(1f).aspectRatio(1f).padding(2.dp).graphicsLayer { scaleX = a.scale; scaleY = a.scale }.clip(RoundedCornerShape(a.corner.toInt().coerceIn(0, 50))).background(a.bg).clickable { onPick(d) }, contentAlignment = Alignment.Center) {
-                    Text("$n", color = a.fg, style = MaterialTheme.typography.bodyMedium)
-                    if (has) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).size(5.dp).clip(CircleShape).background(if (sel) a.fg else cs.tertiary))
-                }
+                val d = month.atDay(n)
+                DayCell(n, d == selected, d == today, idx.has(d), Modifier.weight(1f)) { onPick(d) }
             }
         } } }
+    }
+}
+
+@Composable private fun DayCell(n: Int, sel: Boolean, isToday: Boolean, has: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val a = selAnim(sel, if (isToday) cs.primaryContainer else androidx.compose.ui.graphics.Color.Transparent, cs.onSurface)
+    Box(modifier.aspectRatio(1f).padding(2.dp).graphicsLayer { scaleX = a.scale; scaleY = a.scale }.clip(RoundedCornerShape(a.corner.toInt().coerceIn(0, 50))).background(a.bg).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Text("$n", color = a.fg, style = MaterialTheme.typography.bodyMedium)
+        if (has) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).size(5.dp).clip(CircleShape).background(if (sel) a.fg else cs.tertiary))
     }
 }
 

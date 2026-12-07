@@ -12,17 +12,22 @@ object Dates {
     val zone: ZoneId get() = ZoneId.systemDefault()
 
     /** ISO-Zeitstempel (mit/ohne Offset), "yyyy-MM-dd" oder "dd.MM.yyyy" → LocalDateTime in lokaler Zeit. */
+    private val reIso = Regex("""\d{4}-\d{2}-\d{2}"""); private val reDe = Regex("""\d{2}\.\d{2}\.\d{4}"""); private val reOff = Regex(""".*[+-]\d{2}:?\d{2}$"""); private val fmtDe = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+    private val NONE = Any(); private val memo = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    /** Gleiche Strings werden oft hundertfach geparst (Kalender, Plan, Chat) – Ergebnis zwischenspeichern. */
     fun parse(v: String?): LocalDateTime? {
         val s = v?.trim().orEmpty(); if (s.isEmpty()) return null
-        return runCatching {
-            when {
-                Regex("""\d{4}-\d{2}-\d{2}""").matches(s) -> LocalDate.parse(s).atStartOfDay()
-                Regex("""\d{2}\.\d{2}\.\d{4}""").matches(s) -> LocalDate.parse(s, DateTimeFormatter.ofPattern("dd.MM.yyyy")).atStartOfDay()
-                s.endsWith("Z") || Regex(""".*[+-]\d{2}:?\d{2}$""").matches(s) -> OffsetDateTime.parse(s).atZoneSameInstant(zone).toLocalDateTime()
-                else -> LocalDateTime.parse(s)
-            }
-        }.getOrNull()
+        val hit = memo[s]; if (hit != null) return if (hit === NONE) null else hit as LocalDateTime
+        val r = parseUncached(s); if (memo.size > 4000) memo.clear(); memo[s] = r ?: NONE; return r
     }
+    private fun parseUncached(s: String): LocalDateTime? = try {
+        when {
+            reIso.matches(s) -> LocalDate.parse(s).atStartOfDay()
+            reDe.matches(s) -> LocalDate.parse(s, fmtDe).atStartOfDay()
+            s.endsWith("Z") || reOff.matches(s) -> OffsetDateTime.parse(s).atZoneSameInstant(zone).toLocalDateTime()
+            else -> LocalDateTime.parse(s)
+        }
+    } catch (e: Exception) { null }
     fun date(v: String?): LocalDate? = parse(v)?.toLocalDate()
 
     fun weekStart(d: LocalDate): LocalDate = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
