@@ -1,7 +1,6 @@
 package app.meineschule.expressive.ui.screens
 
 import android.Manifest
-import app.meineschule.expressive.BuildConfig
 import app.meineschule.expressive.update.UState
 import app.meineschule.expressive.update.Updater
 import android.os.Build
