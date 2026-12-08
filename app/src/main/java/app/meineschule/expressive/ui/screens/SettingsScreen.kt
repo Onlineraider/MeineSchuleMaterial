@@ -108,6 +108,8 @@ fun SettingsScreen(onBack: () -> Unit, nav: androidx.navigation.NavHostControlle
                     if (v && Build.VERSION.SDK_INT >= 33) perm.launch(Manifest.permission.POST_NOTIFICATIONS) else { app.prefs.setPlanChanges(v); PlanAlerts.schedule(ctx, v) }
                 }
             }
+            item { SectionTitle("Systemkalender") }
+            item { CalendarSyncSettings() }
             item { SectionTitle("App-Updates") }
             item { UpdateSettings() }
             item { SectionTitle("Datensparen") }
@@ -308,5 +310,32 @@ fun SettingsScreen(onBack: () -> Unit, nav: androidx.navigation.NavHostControlle
             OutlinedButton(onClick = { scope.launch { Updater.runCheck(ctx) } }, enabled = !busy, shapes = ButtonDefaults.shapes()) { Text("Nach Updates suchen") }
         }
         SwitchRow("Automatisch aktualisieren", "Prüft alle 12 Stunden im WLAN (nie über mobile Daten, nie im Datensparmodus) und installiert neue Versionen selbst. Android fragt eventuell einmal nach, dann kommt eine Benachrichtigung zum Bestätigen.", auto, Updater.enabled, Icons.Rounded.SystemUpdate) { app.prefs.setAutoUpdate(it) }
+    }
+}
+
+
+/** Einseitige Übertragung der MeineSchule-Termine in den Systemkalender (eigener lokaler Kalender „MeineSchule“). */
+@Composable private fun CalendarSyncSettings() {
+    val app = LocalApp.current; val ctx = LocalContext.current; val scope = rememberSafeScope(); val cs = MaterialTheme.colorScheme
+    val on by app.prefs.calSync.collectAsState(); var busy by remember { mutableStateOf(false) }; var msg by remember { mutableStateOf<String?>(null) }; var info by remember { mutableStateOf(app.prefs.calSyncInfo) }
+    fun run() { scope.launch { busy = true; msg = null
+        try { val n = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.repos.calendar.index().let { app.meineschule.expressive.data.CalendarSync.sync(ctx, it) } }
+            app.prefs.calSyncInfo = "${System.currentTimeMillis()}|$n"; info = app.prefs.calSyncInfo
+        } catch (e: Throwable) { msg = e.message ?: "Synchronisation fehlgeschlagen" } finally { busy = false } } }
+    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        if (r.values.all { it }) { app.prefs.setCalSync(true); app.meineschule.expressive.work.CalendarSyncWorker.schedule(ctx, true); run() } else { app.prefs.setCalSync(false); msg = "Ohne Kalender-Berechtigung ist keine Synchronisation möglich." } }
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SwitchRow("Mit Systemkalender synchronisieren", "Überträgt die Termine aus MeineSchule in einen eigenen Kalender „MeineSchule“ deiner Kalender-App (z. B. Google Kalender) – nur in diese Richtung, Änderungen dort wirken nicht zurück. Abgleich beim Öffnen des Kalenders und alle 6 Stunden.", on, true, Icons.Rounded.EventRepeat) { v ->
+            if (v) { if (app.meineschule.expressive.data.CalendarSync.has(ctx)) { app.prefs.setCalSync(true); app.meineschule.expressive.work.CalendarSyncWorker.schedule(ctx, true); run() } else perm.launch(app.meineschule.expressive.data.CalendarSync.permissions) }
+            else { app.prefs.setCalSync(false); app.meineschule.expressive.work.CalendarSyncWorker.schedule(ctx, false) } }
+        if (on) SettingsCard {
+            val (at, n) = info?.split('|')?.let { it.getOrNull(0)?.toLongOrNull() to it.getOrNull(1) } ?: (null to null)
+            Text(if (at != null) "Zuletzt: " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(at)) + " · $n Termine" else "Noch nicht synchronisiert.", style = MaterialTheme.typography.bodyMedium)
+            msg?.let { Text(it, color = cs.error, style = MaterialTheme.typography.bodySmall) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton({ run() }, enabled = !busy, shapes = ButtonDefaults.shapes()) { Text(if (busy) "Synchronisiere …" else "Jetzt synchronisieren") }
+                OutlinedButton({ app.meineschule.expressive.data.CalendarSync.remove(ctx); app.prefs.setCalSync(false); app.meineschule.expressive.work.CalendarSyncWorker.schedule(ctx, false); app.prefs.calSyncInfo = null; info = null }, shapes = ButtonDefaults.shapes()) { Text("Kalender entfernen") }
+            }
+        } else msg?.let { Text(it, Modifier.padding(horizontal = 8.dp), color = cs.error, style = MaterialTheme.typography.bodySmall) }
     }
 }

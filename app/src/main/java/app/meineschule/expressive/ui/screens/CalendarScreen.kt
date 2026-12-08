@@ -44,6 +44,11 @@ private class EventIndex(events: List<CalendarEvent>) {
     private val byDay = HashMap<LocalDate, List<CalendarEvent>>()
     fun on(d: LocalDate): List<CalendarEvent> = byDay.getOrPut(d) { sorted.filterIndexed { i, _ -> ranges[i]?.let { r -> d >= r.start && d <= r.endInclusive } == true } }
     fun has(d: LocalDate) = on(d).isNotEmpty()
+    private val multi = ranges.filterNotNull().filter { it.endInclusive > it.start }
+    /** Mehrtägiger Termin an diesem Tag? Bits: 1 = setzt sich vom Vortag fort, 2 = geht am Folgetag weiter; 0 = keiner. */
+    fun span(d: LocalDate): Int { var bits = 0; var any = false
+        for (r in multi) if (d >= r.start && d <= r.endInclusive) { any = true; if (d > r.start) bits = bits or 1; if (d < r.endInclusive) bits = bits or 2 }
+        return if (any) bits or 4 else 0 }   // 4 = vorhanden
 }
 
 @Composable
@@ -57,6 +62,8 @@ fun CalendarScreen() {
     val focus by app.calendarFocus.collectAsState()
     LaunchedEffect(focus) { focus?.let { f -> Dates.date(f.start)?.let { d -> selected = d; month = YearMonth.from(d); if (mode == CalMode.Agenda) mode = CalMode.Month }; app.calendarFocus.value = null } }
     val snack = remember { SnackbarHostState() }
+    val ctxSync = androidx.compose.ui.platform.LocalContext.current; val calSync by app.prefs.calSync.collectAsState()
+    (loader.state as? UiState.Ready)?.data?.let { evs -> LaunchedEffect(evs, calSync) { if (calSync && app.meineschule.expressive.data.CalendarSync.has(ctxSync)) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.meineschule.expressive.data.CalendarSync.sync(ctxSync, evs) } } } }
     val weekStart = Dates.weekStart(selected)
     fun step(n: Long) { when (mode) { CalMode.Month -> { month = month.plusMonths(n); selected = month.atDay(minOf(selected.dayOfMonth, month.lengthOfMonth())) }; CalMode.Week -> { selected = selected.plusWeeks(n); month = YearMonth.from(selected) }; CalMode.Agenda -> {} } }
     val subtitle = when (mode) { CalMode.Month -> month.month.getDisplayName(TextStyle.FULL, Dates.DE) + " ${month.year}"; CalMode.Week -> "KW ${Dates.isoWeek(weekStart)} · ${Dates.range(weekStart, weekStart.plusDays(6))}"; CalMode.Agenda -> "Kommende Termine" }
@@ -96,7 +103,7 @@ fun CalendarScreen() {
                                     Column {
                                         SectionTitle(Dates.dayLong(d))
                                         if (dayEvents.isEmpty()) EmptyState(Icons.Rounded.EventAvailable, "Keine Termine für diesen Tag", "Wähle einen anderen Tag im Kalender.")
-                                        dayEvents.forEachIndexed { i, e -> EventRow(e, i, dayEvents.size) { detail = e } }
+                                        dayEvents.forEachIndexed { i, e -> EventRow(e, i, dayEvents.size, day = selected) { detail = e } }
                                     }
                                 }
                             }
@@ -109,7 +116,7 @@ fun CalendarScreen() {
                                 val day = idx.on(d)
                                 if (day.isNotEmpty()) {
                                     item(key = "d$d") { SectionTitle(Dates.dayLong(d) + if (d == LocalDate.now()) " · Heute" else "", Modifier.animateItem()) }
-                                    itemsIndexed(day, key = { _, e -> "e$d${e.id}" }) { i, e -> EventRow(e, i, day.size, Modifier.animateItem()) { detail = e } }
+                                    itemsIndexed(day, key = { _, e -> "e$d${e.id}" }) { i, e -> EventRow(e, i, day.size, Modifier.animateItem(), day = d) { detail = e } }
                                 }
                             }
                         }
@@ -117,7 +124,7 @@ fun CalendarScreen() {
                             val today = LocalDate.now(); val upcoming = sorted.filter { (it.days()?.endInclusive ?: today) >= today }
                             if (upcoming.isEmpty()) item { EmptyState(Icons.Rounded.EventAvailable, "Keine kommenden Termine", null) }
                             val groups = upcoming.groupBy { e -> maxOf(e.days()?.start ?: today, today) }.toSortedMap()
-                            groups.forEach { (d, day) -> item { SectionTitle(Dates.dayLong(d) + if (d == today) " · Heute" else if (d == today.plusDays(1)) " · Morgen" else "") }; itemsIndexed(day) { i, e -> EventRow(e, i, day.size) { detail = e } } }
+                            groups.forEach { (d, day) -> item { SectionTitle(Dates.dayLong(d) + if (d == today) " · Heute" else if (d == today.plusDays(1)) " · Morgen" else "") }; itemsIndexed(day) { i, e -> EventRow(e, i, day.size, day = d) { detail = e } } }
                         }
                     }
                 }
@@ -130,9 +137,12 @@ fun CalendarScreen() {
 
 private enum class CalMode(val label: String) { Month("Monat"), Week("Woche"), Agenda("Agenda") }
 
-@Composable private fun EventRow(e: CalendarEvent, i: Int, n: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
+@Composable private fun EventRow(e: CalendarEvent, i: Int, n: Int, modifier: Modifier = Modifier, day: LocalDate? = null, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    GroupedItem(i, n, e.title, modifier = modifier, supporting = listOfNotNull(if (e.allDay) "Ganztägig" else Dates.parse(e.start)?.let { Dates.time(it) }, e.location, e.category, e.creator).joinToString(" · "),
+    val r = e.days(); val multi = r != null && r.endInclusive > r.start
+    val range = if (multi) { val total = java.time.temporal.ChronoUnit.DAYS.between(r!!.start, r.endInclusive).toInt() + 1; val nr = day?.let { java.time.temporal.ChronoUnit.DAYS.between(r.start, it).toInt() + 1 }?.takeIf { it in 1..total }
+        listOf(Dates.weekday(r.start) + " " + Dates.dayShort(r.start).dropLast(5) + " – " + Dates.weekday(r.endInclusive) + " " + Dates.dayShort(r.endInclusive).dropLast(5), if (nr != null) "Tag $nr/$total" else "$total Tage") } else emptyList()
+    GroupedItem(i, n, e.title, modifier = modifier, supporting = (range + listOfNotNull(if (multi) null else if (e.allDay) "Ganztägig" else Dates.parse(e.start)?.let { Dates.time(it) }, e.location, e.category, e.creator)).joinToString(" · "),
         leading = { TileIcon(Icons.Rounded.Event, container = if (e.open) cs.tertiaryContainer else cs.secondaryContainer) },
         trailing = { if (e.open) AssistChip(onClick = onClick, label = { Text("Antwort offen") }) else if (e.accepted) Icon(Icons.Rounded.CheckCircle, "Zugesagt", tint = cs.primary) else if (e.declined) Icon(Icons.Rounded.Cancel, "Abgesagt", tint = cs.error) },
         onClick = onClick)
@@ -154,18 +164,19 @@ private class SelAnim(val bg: androidx.compose.ui.graphics.Color, val fg: androi
     val cs = MaterialTheme.colorScheme; val today = LocalDate.now()
     Row(Modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(cs.surfaceContainer).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         (0..6L).forEach { o -> val d = weekStart.plusDays(o)
-            WeekCell(d.dayOfWeek.getDisplayName(TextStyle.SHORT, Dates.DE).take(2), d.dayOfMonth, idx.on(d).size, d == selected, d == today, Modifier.weight(1f)) { onPick(d) } }
+            WeekCell(d.dayOfWeek.getDisplayName(TextStyle.SHORT, Dates.DE).take(2), d.dayOfMonth, idx.on(d).size, idx.span(d), d == selected, d == today, Modifier.weight(1f)) { onPick(d) } }
     }
 }
 
 /** Eigene Composable je Zelle: die Auswahl-Animation lässt nur diese Zelle neu zusammensetzen, nicht den ganzen Kalender. */
-@Composable private fun WeekCell(dow: String, day: Int, n: Int, sel: Boolean, isToday: Boolean, modifier: Modifier, onClick: () -> Unit) {
+@Composable private fun WeekCell(dow: String, day: Int, n: Int, span: Int, sel: Boolean, isToday: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val a = selAnim(sel, if (isToday) cs.primaryContainer else androidx.compose.ui.graphics.Color.Transparent, cs.onSurface)
     Column(modifier.graphicsLayer { scaleX = a.scale; scaleY = a.scale }.clip(RoundedCornerShape(a.corner.toInt().coerceIn(0, 50))).background(a.bg).clickable(onClick = onClick).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(dow, style = MaterialTheme.typography.labelMedium, color = if (sel) a.fg else cs.onSurfaceVariant)
         Text("$day", style = MaterialTheme.typography.titleMedium, color = a.fg)
         Text(if (n > 0) "$n" else "·", style = MaterialTheme.typography.labelSmall, color = if (sel) a.fg else if (n > 0) cs.tertiary else cs.outline)
+        Box(Modifier.padding(top = 3.dp).fillMaxWidth().height(4.dp).then(if (span != 0) Modifier.clip(RoundedCornerShape(2.dp)).background(if (sel) a.fg else cs.tertiary) else Modifier))
     }
 }
 
@@ -178,18 +189,24 @@ private class SelAnim(val bg: androidx.compose.ui.graphics.Color, val fg: androi
             val n = r * 7 + c - lead + 1
             if (n < 1 || n > month.lengthOfMonth()) Box(Modifier.weight(1f).aspectRatio(1f)) else {
                 val d = month.atDay(n)
-                DayCell(n, d == selected, d == today, idx.has(d), Modifier.weight(1f)) { onPick(d) }
+                DayCell(n, d == selected, d == today, idx.has(d), idx.span(d), Modifier.weight(1f)) { onPick(d) }
             }
         } } }
     }
 }
 
-@Composable private fun DayCell(n: Int, sel: Boolean, isToday: Boolean, has: Boolean, modifier: Modifier, onClick: () -> Unit) {
+@Composable private fun DayCell(n: Int, sel: Boolean, isToday: Boolean, has: Boolean, span: Int, modifier: Modifier, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val a = selAnim(sel, if (isToday) cs.primaryContainer else androidx.compose.ui.graphics.Color.Transparent, cs.onSurface)
-    Box(modifier.aspectRatio(1f).padding(2.dp).graphicsLayer { scaleX = a.scale; scaleY = a.scale }.clip(RoundedCornerShape(a.corner.toInt().coerceIn(0, 50))).background(a.bg).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Text("$n", color = a.fg, style = MaterialTheme.typography.bodyMedium)
-        if (has) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).size(5.dp).clip(CircleShape).background(if (sel) a.fg else cs.tertiary))
+    Box(modifier.aspectRatio(1f)) {
+        Box(Modifier.matchParentSize().padding(2.dp).graphicsLayer { scaleX = a.scale; scaleY = a.scale }.clip(RoundedCornerShape(a.corner.toInt().coerceIn(0, 50))).background(a.bg).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+            Text("$n", color = a.fg, style = MaterialTheme.typography.bodyMedium)
+            if (has && span == 0) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).size(5.dp).clip(CircleShape).background(if (sel) a.fg else cs.tertiary))
+        }
+        // Mehrtägiger Termin: durchgehender Balken über die Tage (Zellen grenzen aneinander), abgerundete Enden am ersten/letzten Tag
+        if (span != 0) { val left = span and 1 != 0; val right = span and 2 != 0
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = if (left) 0.dp else 6.dp, end = if (right) 0.dp else 6.dp, bottom = 3.dp).height(5.dp)
+                .clip(RoundedCornerShape(topStart = if (left) 0.dp else 3.dp, bottomStart = if (left) 0.dp else 3.dp, topEnd = if (right) 0.dp else 3.dp, bottomEnd = if (right) 0.dp else 3.dp)).background(cs.tertiary)) }
     }
 }
 

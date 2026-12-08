@@ -21,6 +21,7 @@ class MsdApp : Application(), SingletonImageLoader.Factory {
         if (container.prefs.dataGuard.value && app.meineschule.expressive.net.DataGuardVpn.permissionIntent(this) == null) runCatching { app.meineschule.expressive.net.DataGuardVpn.start(this) }
         app.meineschule.expressive.work.Notifier.ensureChannel(this)
         app.meineschule.expressive.update.UpdateWorker.schedule(this, true)
+        if (container.prefs.calSync.value) app.meineschule.expressive.work.CalendarSyncWorker.schedule(this, true)
         if (container.prefs.liveDay.value) app.meineschule.expressive.work.LiveDay.setEnabled(this, true)
     }
 
