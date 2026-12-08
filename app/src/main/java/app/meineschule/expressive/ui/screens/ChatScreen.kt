@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -382,7 +383,7 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
         i to members.map { it.copy(text = it.text.ifBlank { app.contacts.name(it.key).orEmpty() }) }
     }
     ModalBottomSheet(onDismiss, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
-        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Text(chat?.name ?: "Chat", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(8.dp))
             chat?.categoryName?.let { SuggestionChip({}, { Text(it) }, Modifier.padding(horizontal = 8.dp)) }
             fun kv(a: String, b: String?) { }
@@ -395,7 +396,7 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
                     Row(if (go) Modifier.clickable { onDismiss(); nav.navigate("person?u=${Urls.seg(chat!!.creatorId!!)}&n=${Urls.seg(v)}") } else Modifier) { Text(k, Modifier.width(120.dp), color = cs.onSurfaceVariant); Text(v, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = if (go) cs.primary else Color.Unspecified) } } }
             }
             var expanded by remember { mutableStateOf<String?>(null) }
-            StateHost(info, skeleton = { SkeletonList(3) }) { (_, members) ->
+            StateHost(info, skeleton = { SkeletonList(3) }) { (_, members) -> Column {
                 SectionTitle("Teilnehmer (${members.size})")
                 if (members.isEmpty()) Text("Keine Teilnehmer geliefert.", Modifier.padding(8.dp), color = cs.onSurfaceVariant)
                 members.forEachIndexed { i, r ->
@@ -403,8 +404,9 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
                     GroupedItem(i, members.size, n, supporting = if (person) "Person" else "Gruppe / Rolle",
                         leading = { PersonAvatar(n, if (r.key.startsWith("U:USER:", true)) app.repos.school.avatarUrl(r.key.substring(7)) else null, key = r.key) },
                         onClick = { onDismiss(); nav.navigate("person?k=${Urls.seg(r.key)}&n=${Urls.seg(n)}") },
-                        trailing = Regex("^P:(SC|SG):(.+)$", RegexOption.IGNORE_CASE).find(r.key)?.let { m -> { IconButton(onClick = { expanded = if (expanded == r.key) null else r.key }) { Icon(if (expanded == r.key) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, "Mitglieder") } } })
-                    Regex("^P:(SC|SG):(.+)$", RegexOption.IGNORE_CASE).find(r.key)?.takeIf { expanded == r.key }?.let { m -> GroupMembers(m.groupValues[1].uppercase(), m.groupValues[2], onDismiss, nav) }
+                        trailing = Regex("^(?:P:)?(SC|SG):[^:]+:(.+)$", RegexOption.IGNORE_CASE).find(r.key)?.let { m -> { IconButton(onClick = { expanded = if (expanded == r.key) null else r.key }) { Icon(if (expanded == r.key) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, "Mitglieder") } } })
+                    Regex("^(?:P:)?(SC|SG):[^:]+:(.+)$", RegexOption.IGNORE_CASE).find(r.key)?.takeIf { expanded == r.key }?.let { m -> GroupMembers(m.groupValues[1].uppercase(), m.groupValues[2].substringBefore("="), onDismiss, nav) }
+                }
                 }
             }
         }
