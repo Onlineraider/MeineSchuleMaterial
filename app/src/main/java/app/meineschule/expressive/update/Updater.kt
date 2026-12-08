@@ -39,6 +39,9 @@ object Updater {
     val enabled get() = !BuildConfig.DEBUG
     val state = MutableStateFlow<UState>(UState.Idle)
 
+    /** Der gemeinsame Client folgt aus Sicherheitsgründen keinen Weiterleitungen (Bearer); GitHub leitet Downloads aber auf CDN-Adressen um. Hier wird gar kein Token gesendet. */
+    private fun client() = Http.plain().newBuilder().followRedirects(true).followSslRedirects(true).readTimeout(120, java.util.concurrent.TimeUnit.SECONDS).build()
+
     /** „1.2.3“, „v1.2.3-rc1“ → [1,2,3] */
     fun parse(v: String): List<Int> = Regex("""\d+""").findAll(v.removePrefix("v").substringBefore('-')).map { it.value.toIntOrNull() ?: 0 }.toList().let { l -> List(3) { l.getOrElse(it) { 0 } } }
     fun isNewer(remote: String, local: String): Boolean {
@@ -47,10 +50,14 @@ object Updater {
         return false
     }
 
+    /** Nur den eigentlichen Änderungstext zeigen (ohne Signatur-/Installationsblock und Changelog-Link des Release-Workflows). */
+    fun cleanNotes(b: String): String = b.lineSequence().takeWhile { !it.startsWith("Signatur:") && !it.startsWith("Installation:") && !it.contains("Full Changelog") }
+        .filterNot { Regex("""^Version [\d.]+ \(versionCode \d+\)\.?$""").matches(it.trim()) }.joinToString("\n").trim()
+
     /** Fragt das neueste (Nicht-Vorab-)Release ab. Gibt `null` zurück, wenn aktuell. Wirft bei Netzwerk-/Formatfehlern. */
     suspend fun check(current: String = BuildConfig.VERSION_NAME): UpdateInfo? = withContext(Dispatchers.IO) {
         val req = Request.Builder().url("https://api.github.com/repos/$REPO/releases/latest").header("Accept", "application/vnd.github+json").build()
-        Http.plain().newCall(req).execute().use { r ->
+        client().newCall(req).execute().use { r ->
             if (r.code == 404) throw IllegalStateException("Kein Release gefunden (Repository privat oder noch kein Release veröffentlicht).")
             if (!r.isSuccessful) throw IllegalStateException("GitHub antwortet mit ${r.code}.")
             val j = JSONObject(r.body?.string().orEmpty())
@@ -60,7 +67,7 @@ object Updater {
             for (i in 0 until assets.length()) { val a = assets.getJSONObject(i); val n = a.optString("name")
                 if (n.endsWith(".apk")) apk = apk ?: a else if (n.endsWith(".apk.sha256") || n.endsWith(".sha256")) sha = a.optString("browser_download_url") }
             if (apk == null || !isNewer(tag, current)) return@use null
-            UpdateInfo(tag.removePrefix("v"), j.optString("body").trim(), apk.optString("browser_download_url"), apk.optLong("size"), sha, j.optString("html_url"))
+            UpdateInfo(tag.removePrefix("v"), cleanNotes(j.optString("body")), apk.optString("browser_download_url"), apk.optLong("size"), sha, j.optString("html_url"))
         }
     }
 
@@ -74,7 +81,7 @@ object Updater {
     suspend fun download(ctx: Context, info: UpdateInfo, report: Boolean = true): File = withContext(Dispatchers.IO) {
         val dir = File(ctx.cacheDir, "updates").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
         val out = File(dir, "update-${info.version}.apk")
-        val http = Http.plain()
+        val http = client()
         val md = MessageDigest.getInstance("SHA-256")
         http.newCall(Request.Builder().url(info.apkUrl).build()).execute().use { r ->
             if (!r.isSuccessful) throw IllegalStateException("Download fehlgeschlagen (${r.code}).")
