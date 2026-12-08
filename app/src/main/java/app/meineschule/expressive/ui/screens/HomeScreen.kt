@@ -68,7 +68,7 @@ fun HomeScreen(nav: NavHostController) {
                         day == null || day.activeSlots.isEmpty() -> Text("Heute ist kein Unterricht eingetragen", style = MaterialTheme.typography.headlineSmall, color = cs.onSecondaryContainer)
                         else -> {
                             val sched = (st as UiState.Ready).data
-                            val times = app.prefs.effectiveTimes(sched.startTimes)
+                            val times = app.prefs.effectiveTimes(sched?.startTimes.orEmpty())
                             val dp = remember(day, times) { DayProgress.build(day, times) }
                             LaunchedEffect(dp) { if (dp != null) LiveDay.save(app.context, today, dp) }
                             if (dp == null) {
