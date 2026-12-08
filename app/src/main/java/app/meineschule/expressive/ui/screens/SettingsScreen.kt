@@ -1,6 +1,7 @@
 package app.meineschule.expressive.ui.screens
 
 import android.Manifest
+import app.meineschule.expressive.work.LiveDay
 import app.meineschule.expressive.update.UState
 import app.meineschule.expressive.update.Updater
 import android.os.Build
@@ -91,6 +92,13 @@ fun SettingsScreen(onBack: () -> Unit, nav: androidx.navigation.NavHostControlle
                         if (v && Build.VERSION.SDK_INT >= 33) perm.launch(Manifest.permission.POST_NOTIFICATIONS) else { app.prefs.setTestReminders(v); Reminders.schedule(ctx, v) }
                     }
                     if (on) Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(1 to "1 Tag", 2 to "2 Tage", 3 to "3 Tage", 7 to "1 Woche").forEach { (d, l) -> FilterChip(lead == d, { app.prefs.setTestLead(d) }, { Text(l) }) } }
+                }
+            }
+            item {
+                val on by app.prefs.liveDay.collectAsState()
+                val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> app.prefs.setLiveDay(ok); LiveDay.setEnabled(ctx, ok) }
+                SwitchRow("Live-Aktivität für den Schultag", "Zeigt Stunde, Pause und Restzeit sowie den Fortschritt des Tages (je Stunde ein Abschnitt) als Live-Benachrichtigung – ab Android 16 als Live-Update auf dem Sperrbildschirm und in der Statusleiste. Läuft nur zwischen 15 Min. vor der ersten Stunde und Schulende.", on, true, Icons.Rounded.Timelapse) { v ->
+                    if (v && Build.VERSION.SDK_INT >= 33) perm.launch(Manifest.permission.POST_NOTIFICATIONS) else { app.prefs.setLiveDay(v); LiveDay.setEnabled(ctx, v) }
                 }
             }
             item {

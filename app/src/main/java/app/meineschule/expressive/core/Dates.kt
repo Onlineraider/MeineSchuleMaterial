@@ -8,6 +8,8 @@ import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
 object Dates {
+    /** Minuten seit Mitternacht inkl. Sekundenbruchteil. */
+    fun minutesNow(): Double = java.time.LocalTime.now().let { it.hour * 60 + it.minute + it.second / 60.0 }
     val DE: Locale = Locale.GERMANY
     val zone: ZoneId get() = ZoneId.systemDefault()
 

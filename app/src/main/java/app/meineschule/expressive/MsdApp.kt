@@ -21,6 +21,7 @@ class MsdApp : Application(), SingletonImageLoader.Factory {
         if (container.prefs.dataGuard.value && app.meineschule.expressive.net.DataGuardVpn.permissionIntent(this) == null) runCatching { app.meineschule.expressive.net.DataGuardVpn.start(this) }
         app.meineschule.expressive.work.Notifier.ensureChannel(this)
         app.meineschule.expressive.update.UpdateWorker.schedule(this, true)
+        if (container.prefs.liveDay.value) app.meineschule.expressive.work.LiveDay.setEnabled(this, true)
     }
 
     /** Coil lädt Bilder über denselben OkHttp-Client → Bearer wird automatisch (nur für die eigene Origin) gesetzt. */

@@ -23,6 +23,7 @@ import androidx.navigation.NavHostController
 import app.meineschule.expressive.LocalApp
 import app.meineschule.expressive.core.Dates
 import app.meineschule.expressive.data.*
+import app.meineschule.expressive.work.LiveDay
 import app.meineschule.expressive.ui.components.*
 import app.meineschule.expressive.ui.theme.MsdShapes
 import java.time.LocalDate
@@ -66,10 +67,19 @@ fun HomeScreen(nav: NavHostController) {
                         st is UiState.Failed -> Text("Stundenplan gerade nicht verfügbar", style = MaterialTheme.typography.titleMedium, color = cs.onSecondaryContainer)
                         day == null || day.activeSlots.isEmpty() -> Text("Heute ist kein Unterricht eingetragen", style = MaterialTheme.typography.headlineSmall, color = cs.onSecondaryContainer)
                         else -> {
-                            // Lehrplan-Uhrzeiten/Räume sind im Portal-JSON nicht belegt → keine „In 12 Minuten“-Behauptungen.
-                            val first = day.activeSlots.firstNotNullOfOrNull { s -> s.entries.firstOrNull { !it.cancelled } }
-                            Text(first?.subject ?: "Alle Stunden entfallen", style = MaterialTheme.typography.displaySmall, color = cs.onSecondaryContainer)
-                            Text("${day.lessonCount} Unterrichtsstunden heute", style = MaterialTheme.typography.bodyLarge, color = cs.onSecondaryContainer)
+                            val sched = (st as UiState.Ready).data
+                            val times = app.prefs.effectiveTimes(sched.startTimes)
+                            val dp = remember(day, times) { DayProgress.build(day, times) }
+                            LaunchedEffect(dp) { if (dp != null) LiveDay.save(app.context, today, dp) }
+                            if (dp == null) {
+                                val first = day.activeSlots.firstNotNullOfOrNull { s -> s.entries.firstOrNull { !it.cancelled } }
+                                Text(first?.subject ?: "Alle Stunden entfallen", style = MaterialTheme.typography.displaySmall, color = cs.onSecondaryContainer)
+                                Text("${day.lessonCount} Unterrichtsstunden heute", style = MaterialTheme.typography.bodyLarge, color = cs.onSecondaryContainer)
+                            } else {
+                                var nowMin by remember { mutableDoubleStateOf(Dates.minutesNow()) }
+                                LaunchedEffect(Unit) { while (true) { nowMin = Dates.minutesNow(); kotlinx.coroutines.delay(15_000) } }
+                                NowBlock(dp, dp.at(nowMin), nowMin, day.lessonCount)
+                            }
                             val cancelled = day.slots.sumOf { s -> s.entries.count { it.cancelled } }
                             if (cancelled > 0) { Spacer(Modifier.height(12.dp)); AssistChip(onClick = {}, label = { Text(if (cancelled == 1) "1 Stunde entfällt" else "$cancelled Stunden entfallen") }, leadingIcon = { Icon(Icons.Rounded.EventBusy, null, Modifier.size(18.dp)) }) }
                             Spacer(Modifier.height(12.dp))
@@ -143,5 +153,45 @@ fun HomeScreen(nav: NavHostController) {
     val app = LocalApp.current; val scope = rememberSafeScope(); val profile by app.session.profile.collectAsState(); val tag by app.session.tag.collectAsState()
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(profile?.schools ?: emptyList()) { s -> FilterChip(selected = s.tag == tag, onClick = { scope.launch { app.session.switchSchool(s.tag) } }, label = { Text(s.name) }, leadingIcon = { Icon(Icons.Rounded.School, null, Modifier.size(18.dp)) }) }
+    }
+}
+
+private fun hm(min: Int) = "%02d:%02d".format(min / 60, min % 60)
+private fun dur(m: Int) = if (m >= 60) "${m / 60} Std." + (if (m % 60 > 0) " ${m % 60} Min." else "") else "$m Min."
+
+/** „Jetzt“-Block der Startseite: aktuelle Stunde/Pause mit Restzeit und Tagesfortschritt (je Stunde ein Abschnitt). */
+@Composable private fun NowBlock(dp: DayProgress, st: DayState, nowMin: Double, lessons: Int) {
+    val cs = MaterialTheme.colorScheme; val on = cs.onSecondaryContainer
+    when (st) {
+        is DayState.Before -> {
+            Text("Schulbeginn in ${dur(st.minutesToStart)}", style = MaterialTheme.typography.headlineSmall, color = on)
+            Text("Erste Stunde: ${st.first.label} um ${hm(st.first.from)}", style = MaterialTheme.typography.bodyLarge, color = on)
+        }
+        is DayState.Running -> {
+            val s = st.seg
+            Text(when (s.kind) { SegKind.Lesson -> s.label; SegKind.Cancelled -> "Entfall: ${s.label}"; else -> s.label }, style = MaterialTheme.typography.displaySmall, color = on, maxLines = 2)
+            Text("noch ${dur(st.left)} · bis ${hm(s.to)}", style = MaterialTheme.typography.titleMedium, color = on)
+            st.next?.let { n -> Text("Danach: " + (if (n.kind == SegKind.Break) "Pause (${dur(n.len)})" else n.label), style = MaterialTheme.typography.bodyMedium, color = on.copy(alpha = .8f)) }
+                ?: Text("Letzte Stunde für heute", style = MaterialTheme.typography.bodyMedium, color = on.copy(alpha = .8f))
+        }
+        DayState.Finished -> {
+            Text("Schule vorbei", style = MaterialTheme.typography.displaySmall, color = on)
+            Text("$lessons Unterrichtsstunden heute · Schluss um ${hm(dp.end)}", style = MaterialTheme.typography.bodyLarge, color = on)
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+    DayBar(dp, nowMin)
+}
+
+/** Ein Balken, unterteilt in Stunden und Pausen; gefüllt bis zur aktuellen Uhrzeit. */
+@Composable private fun DayBar(dp: DayProgress, nowMin: Double) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().height(14.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        dp.segs.forEach { s ->
+            val frac = ((nowMin - s.from) / s.len).toFloat().coerceIn(0f, 1f)
+            val track = when (s.kind) { SegKind.Break -> cs.onSecondaryContainer.copy(alpha = .08f); SegKind.Cancelled -> cs.error.copy(alpha = .25f); else -> cs.onSecondaryContainer.copy(alpha = .18f) }
+            val fill = when (s.kind) { SegKind.Break -> cs.onSecondaryContainer.copy(alpha = .35f); SegKind.Cancelled -> cs.error; SegKind.Free -> cs.tertiary; else -> cs.primary }
+            Box(Modifier.weight(s.len.toFloat()).fillMaxHeight().clip(RoundedCornerShape(7.dp)).background(track)) { Box(Modifier.fillMaxHeight().fillMaxWidth(frac).background(fill)) }
+        }
     }
 }
