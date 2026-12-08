@@ -104,6 +104,11 @@ class Prefs(ctx: Context) {
     fun setTestReminders(v: Boolean) { testReminders.value = v; sp.edit().putBoolean("testReminders", v).apply() }
     val testLead = MutableStateFlow(sp.getInt("testLead", 2))
     fun setTestLead(d: Int) { testLead.value = d; sp.edit().putInt("testLead", d).apply() }
+    val autoUpdate = MutableStateFlow(sp.getBoolean("autoUpdate", true))
+    fun setAutoUpdate(v: Boolean) { autoUpdate.value = v; sp.edit().putBoolean("autoUpdate", v).apply() }
+    var lastUpdateCheck: Long get() = sp.getLong("updCheck", 0L); set(v) { sp.edit().putLong("updCheck", v).apply() }
+    var notifiedUpdate: String? get() = sp.getString("updNotified", null); set(v) { sp.edit().putString("updNotified", v).apply() }
+    var autoUpdateTried: String? get() = sp.getString("updTried", null); set(v) { sp.edit().putString("updTried", v).apply() }
     val planChanges = MutableStateFlow(sp.getBoolean("planChanges", false))
     fun setPlanChanges(v: Boolean) { planChanges.value = v; sp.edit().putBoolean("planChanges", v).apply() }
     fun planSig(key: String): String? = sp.getString("plansig:$key", null)

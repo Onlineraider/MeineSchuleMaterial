@@ -29,6 +29,7 @@ fun NotificationsScreen(nav: NavHostController) {
         StateHost(loader, Modifier.padding(top = pad.calculateTopPadding()), skeleton = { SkeletonList(3) }) { initial ->
             val s = state ?: initial
             val notes = buildList {
+                (app.meineschule.expressive.update.Updater.state.value as? app.meineschule.expressive.update.UState.Available)?.let { add(Note("Update verfügbar", "Version ${it.info.version} kann installiert werden", Icons.Rounded.SystemUpdate, "settings")) }
                 if (s != null) {
                     if (s.unreadChatMessageCount > 0 || s.unreadChatIds.isNotEmpty()) add(Note("Ungelesene Nachrichten", "${s.unreadChatMessageCount} Nachricht(en) in ${s.unreadChatIds.size} Chat(s)", Icons.Rounded.Forum, "chats"))
                     if (s.notConfirmedCalendar.isNotEmpty()) add(Note("Termine bestätigen", "${s.notConfirmedCalendar.size} Termin(e) warten auf deine Antwort", Icons.Rounded.EventAvailable, "calendar"))

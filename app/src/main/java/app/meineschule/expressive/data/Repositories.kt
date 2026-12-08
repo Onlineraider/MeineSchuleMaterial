@@ -29,7 +29,11 @@ class Repos(private val api: ApiClient, private val portal: PortalClient, val e2
         }
         suspend fun state(): SchoolState = J(api.get(api.scoped("School/State"))).let { s ->
             fun ids(k: String) = s.arr(k).map { it.str("chatId", "id") ?: it.raw?.toString()?.trim('"').orEmpty() }
-            SchoolState(ids("unreadChatItems"), ids("notConfirmedCalenderItems"), ids("notConfirmedMediaItems"), s.int("unreadChatMessageCount") ?: 0)
+            val raw = SchoolState(ids("unreadChatItems"), ids("notConfirmedCalenderItems"), ids("notConfirmedMediaItems"), s.int("unreadChatMessageCount") ?: 0)
+            // Der Server zählt auch Hilfs-Chats (Schlüssel, Datei-Text) mit. Die gehören nicht zu den echten Nachrichten:
+            // als gelesen markieren und aus Zähler/Liste herausrechnen.
+            if (raw.unreadChatMessageCount == 0 && raw.unreadChatIds.isEmpty()) raw
+            else runCatching { val (real, _) = messenger.splitHelpers(messenger.rawIndex()); raw.copy(unreadChatIds = real.filter { it.unread > 0 }.map { it.id }, unreadChatMessageCount = real.sumOf { it.unread }) }.getOrDefault(raw)
         }
         suspend fun users(ids: List<String>): Map<String, String> = J.list(api.post(api.global("Users"), JsonArray(ids.map { JsonPrimitive(it) }))).associate { it.str("id").orEmpty() to it.str("displayname", "displayName").orEmpty() }
         suspend fun userInfo(id: String): List<String> = J(api.get(api.scoped("School/UserInfo/${seg(id)}"))).strings("relations")
@@ -58,12 +62,21 @@ class Repos(private val api: ApiClient, private val portal: PortalClient, val e2
         suspend fun rawIndex(search: String? = null, category: String? = null): List<Chat> = J.list(api.get(api.scoped("Messenger/Index${q("searchquery" to search, "category" to category)}"))).map { it.toChat() }
         /** Chatliste ohne Zusatz-Chats für Text-Dateien (diese werden gemerkt und als gelesen markiert). */
         suspend fun index(search: String? = null, category: String? = null): List<Chat> {
-            val out = ArrayList<Chat>()
-            for (c in rawIndex(search, category)) { val main = TextFile.shadowMainId(c.name)
-                if (main == null) { out += if (E2e.isMsg(c.teaser)) c.copy(teaser = E2e.LABEL) else c; continue }
-                shadowChats.getOrPut(main) { java.util.concurrent.ConcurrentHashMap.newKeySet() } += c.id
-                if (c.unread > 0) runCatching { markRead(c.id, emptyList()) } }
-            return out
+            return splitHelpers(rawIndex(search, category)).first.map { c -> if (E2e.isMsg(c.teaser)) c.copy(teaser = E2e.LABEL) else c }
+        }
+        /** Trennt Hilfs-Chats ab (merkt sie, markiert ungelesene als gelesen). Ergebnis: (echte Chats, Hilfs-Chats). */
+        suspend fun splitHelpers(all: List<Chat>): Pair<List<Chat>, List<Chat>> {
+            val real = ArrayList<Chat>(); val helpers = ArrayList<Chat>()
+            for (c in all) { val main = TextFile.shadowMainId(c.name)
+                if (main == null) { real += c; continue }
+                helpers += c; shadowChats.getOrPut(main) { java.util.concurrent.ConcurrentHashMap.newKeySet() } += c.id
+                if (c.unread > 0) runCatching { markAllRead(c.id) } }
+            return real to helpers
+        }
+        /** Markiert alle ungelesenen Nachrichten ausdrücklich (nicht nur per leerer Auswahl) als gelesen. */
+        suspend fun markAllRead(chatId: String) {
+            val ids = J.list(api.get(api.scoped("Messenger/Chat/${seg(chatId)}/Items?page=1&pagesize=50"))).filter { it.bool("isRead") == false }.mapNotNull { it.str("id") }
+            markRead(chatId, ids)
         }
         suspend fun refreshShadows() { index() }
         /** Zusatz-Chat zum Hauptchat finden oder mit denselben Teilnehmenden anlegen. */

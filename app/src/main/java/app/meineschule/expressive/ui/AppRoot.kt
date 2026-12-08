@@ -60,6 +60,10 @@ fun AppRoot(locked: Boolean, onUnlock: () -> Unit) {
             app.prefs.lastNotifiedUnread = unread
         }
     }
+    LaunchedEffect(Unit) { // beim Start höchstens alle 12 h im ungemessenen Netz prüfen
+        val cm = app.context.getSystemService(android.net.ConnectivityManager::class.java)
+        if (app.meineschule.expressive.update.Updater.enabled && !LowData.on && !cm.isActiveNetworkMetered && System.currentTimeMillis() - app.prefs.lastUpdateCheck > 12 * 3600_000L) app.meineschule.expressive.update.Updater.runCheck(app.context)
+    }
     val notify by app.prefs.notifications.collectAsState()
     LaunchedEffect(notify) { Notifier.schedule(app.context, notify && app.auth.remember) }
     DisposableEffect(Unit) { onDispose { app.hub.stop() } }

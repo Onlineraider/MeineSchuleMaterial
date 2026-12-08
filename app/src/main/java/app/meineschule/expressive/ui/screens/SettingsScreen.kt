@@ -1,6 +1,9 @@
 package app.meineschule.expressive.ui.screens
 
 import android.Manifest
+import app.meineschule.expressive.BuildConfig
+import app.meineschule.expressive.update.UState
+import app.meineschule.expressive.update.Updater
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -98,6 +101,8 @@ fun SettingsScreen(onBack: () -> Unit, nav: androidx.navigation.NavHostControlle
                     if (v && Build.VERSION.SDK_INT >= 33) perm.launch(Manifest.permission.POST_NOTIFICATIONS) else { app.prefs.setPlanChanges(v); PlanAlerts.schedule(ctx, v) }
                 }
             }
+            item { SectionTitle("App-Updates") }
+            item { UpdateSettings() }
             item { SectionTitle("Datensparen") }
             item {
                 val low by app.prefs.lowData.collectAsState(); val guard by app.prefs.dataGuard.collectAsState()
@@ -263,4 +268,38 @@ fun SettingsScreen(onBack: () -> Unit, nav: androidx.navigation.NavHostControlle
 /** Karte für zusammengehörige Einstellungs-Regler (M3: große Rundung, surfaceContainer, gleichmäßiger Innenabstand). */
 @Composable private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+}
+
+
+/** Update-Prüfung und -Installation (GitHub-Releases). In Debug-Builds nur Anzeige – siehe [Updater]. */
+@Composable private fun UpdateSettings() {
+    val app = LocalApp.current; val ctx = LocalContext.current; val scope = rememberSafeScope()
+    val st by Updater.state.collectAsState(); val auto by app.prefs.autoUpdate.collectAsState()
+    var canInstall by remember { mutableStateOf(Updater.canInstall(ctx)) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) { val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) canInstall = Updater.canInstall(ctx) }; lifecycle.addObserver(o); onDispose { lifecycle.removeObserver(o) } }
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsCard {
+            Text("Installiert: ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
+            val cs = MaterialTheme.colorScheme
+            when (val s = st) {
+                is UState.Idle -> Text(if (app.prefs.lastUpdateCheck > 0) "Zuletzt geprüft: " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(app.prefs.lastUpdateCheck)) else "Noch nicht geprüft.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                is UState.Checking -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Text("Suche nach Updates …", style = MaterialTheme.typography.bodyMedium) }
+                is UState.UpToDate -> Text("Du hast die neueste Version.", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                is UState.Available -> {
+                    Text("Version ${s.info.version} ist verfügbar (${"%.1f".format(s.info.size / 1048576.0)} MB)", style = MaterialTheme.typography.titleSmall, color = cs.primary)
+                    if (s.info.notes.isNotBlank()) Text(s.info.notes.take(600), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    if (!canInstall) InfoBanner("Zum Installieren muss MeineSchule einmalig „Apps installieren“ erlaubt werden.", warn = true)
+                    Button(onClick = { if (!canInstall) ctx.startActivity(Updater.permissionIntent(ctx)) else scope.launch { Updater.downloadAndInstall(ctx, s.info) } }, shapes = ButtonDefaults.shapes()) { Text(if (canInstall) "Herunterladen & installieren" else "Installation erlauben") }
+                }
+                is UState.Downloading -> { LinearProgressIndicator(progress = { s.percent / 100f }, modifier = Modifier.fillMaxWidth()); Text("Lade herunter … ${s.percent} %", style = MaterialTheme.typography.bodySmall) }
+                is UState.Installing -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Text("Installiere … die App startet danach neu.", style = MaterialTheme.typography.bodyMedium) }
+                is UState.Failed -> Text(s.message, style = MaterialTheme.typography.bodyMedium, color = cs.error)
+            }
+            if (!Updater.enabled) Text("Debug-Version: Updates werden nur geprüft, nicht installiert (die Release-App hat eine andere Paket-ID).", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            val busy = st is UState.Checking || st is UState.Downloading || st is UState.Installing
+            OutlinedButton(onClick = { scope.launch { Updater.runCheck(ctx) } }, enabled = !busy, shapes = ButtonDefaults.shapes()) { Text("Nach Updates suchen") }
+        }
+        SwitchRow("Automatisch aktualisieren", "Prüft alle 12 Stunden im WLAN (nie über mobile Daten, nie im Datensparmodus) und installiert neue Versionen selbst. Android fragt eventuell einmal nach, dann kommt eine Benachrichtigung zum Bestätigen.", auto, Updater.enabled, Icons.Rounded.SystemUpdate) { app.prefs.setAutoUpdate(it) }
+    }
 }
