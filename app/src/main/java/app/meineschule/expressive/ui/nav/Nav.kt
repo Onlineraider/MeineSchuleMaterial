@@ -1,6 +1,8 @@
 package app.meineschule.expressive.ui.nav
 
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.runtime.CompositionLocalProvider
+import app.meineschule.expressive.ui.components.LocalNavController
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.layout.*
@@ -73,7 +75,7 @@ fun MainShell() {
         },
     ) {
         val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>(); val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>(); val fastEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>(); val slideSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
-        androidx.compose.runtime.CompositionLocalProvider(app.meineschule.expressive.ui.components.LocalNavController provides nav) {
+        CompositionLocalProvider(LocalNavController provides nav) {
         NavHost(
             nav, startDestination = Dest.Home.route,
             enterTransition = { fadeIn(effects) + slideInHorizontally(slideSpec) { it / 12 } + scaleIn(spatial, .96f) },
