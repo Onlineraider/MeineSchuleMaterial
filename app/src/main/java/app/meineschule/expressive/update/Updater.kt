@@ -118,13 +118,17 @@ object Updater {
         val id = inst.createSession(p)
         inst.openSession(id).use { s ->
             apk.inputStream().use { i -> s.openWrite("update.apk", 0, apk.length()).use { o -> i.copyTo(o); s.fsync(o) } }
-            val pi = PendingIntent.getBroadcast(ctx, id, Intent(ACTION).setPackage(ctx.packageName), PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val pi = PendingIntent.getBroadcast(ctx, id, Intent(ctx, InstallReceiver::class.java).setAction(ACTION), PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             s.commit(pi.intentSender)
         }
     }
 
     /** Komplett: laden + installieren; Fehler landen in [state]. */
     suspend fun downloadAndInstall(ctx: Context, info: UpdateInfo) {
-        try { install(ctx, download(ctx, info)) } catch (e: Throwable) { state.value = UState.Failed(e.message ?: "Update fehlgeschlagen") }
+        try {
+            install(ctx, download(ctx, info))
+            kotlinx.coroutines.delay(90_000)   // Rückmeldung des Systems ausgeblieben?
+            if (state.value is UState.Installing) state.value = UState.Failed("Keine Rückmeldung vom System. Prüfe, ob eine Installationsabfrage offen ist, und versuche es erneut.")
+        } catch (e: Throwable) { if (e is kotlinx.coroutines.CancellationException) throw e; state.value = UState.Failed(e.message ?: "Update fehlgeschlagen") }
     }
 }
