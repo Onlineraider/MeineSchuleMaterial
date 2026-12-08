@@ -21,6 +21,7 @@ import androidx.navigation.NavHostController
 import app.meineschule.expressive.LocalApp
 import app.meineschule.expressive.core.Dates
 import app.meineschule.expressive.core.J
+import app.meineschule.expressive.core.asApi
 import app.meineschule.expressive.data.Message
 import app.meineschule.expressive.ui.components.*
 import coil3.compose.AsyncImage
