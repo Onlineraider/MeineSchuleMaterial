@@ -1,5 +1,6 @@
 package app.meineschule.expressive.ui.screens
 
+import app.meineschule.expressive.data.CalendarSync
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
@@ -63,7 +64,7 @@ fun CalendarScreen() {
     LaunchedEffect(focus) { focus?.let { f -> Dates.date(f.start)?.let { d -> selected = d; month = YearMonth.from(d); if (mode == CalMode.Agenda) mode = CalMode.Month }; app.calendarFocus.value = null } }
     val snack = remember { SnackbarHostState() }
     val ctxSync = androidx.compose.ui.platform.LocalContext.current; val calSync by app.prefs.calSync.collectAsState()
-    (loader.state as? UiState.Ready)?.data?.let { evs -> LaunchedEffect(evs, calSync) { if (calSync && app.meineschule.expressive.data.CalendarSync.has(ctxSync)) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.meineschule.expressive.data.CalendarSync.sync(ctxSync, evs) } } } }
+    (loader.state as? UiState.Ready)?.data?.let { evs -> LaunchedEffect(evs, calSync) { if (calSync && CalendarSync.has(ctxSync)) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { CalendarSync.sync(ctxSync, evs) } } } }
     val weekStart = Dates.weekStart(selected)
     fun step(n: Long) { when (mode) { CalMode.Month -> { month = month.plusMonths(n); selected = month.atDay(minOf(selected.dayOfMonth, month.lengthOfMonth())) }; CalMode.Week -> { selected = selected.plusWeeks(n); month = YearMonth.from(selected) }; CalMode.Agenda -> {} } }
     val subtitle = when (mode) { CalMode.Month -> month.month.getDisplayName(TextStyle.FULL, Dates.DE) + " ${month.year}"; CalMode.Week -> "KW ${Dates.isoWeek(weekStart)} · ${Dates.range(weekStart, weekStart.plusDays(6))}"; CalMode.Agenda -> "Kommende Termine" }

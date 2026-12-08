@@ -12,6 +12,7 @@ import android.provider.CalendarContract.Events
 import android.provider.CalendarContract
 import androidx.core.content.ContextCompat
 import app.meineschule.expressive.core.Dates
+import app.meineschule.expressive.ui.screens.allDay
 import java.time.ZoneId
 import java.time.ZoneOffset
 
