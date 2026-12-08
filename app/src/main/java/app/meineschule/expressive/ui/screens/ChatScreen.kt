@@ -374,55 +374,66 @@ fun ChatScreen(chatId: String, nav: NavHostController) {
 @Composable private fun ChatInfoSheet(chatId: String, chat: Chat?, onDismiss: () -> Unit, nav: NavHostController) {
     val app = LocalApp.current; val cs = MaterialTheme.colorScheme
     val info = rememberLoader(chatId) {
-        val i = app.repos.messenger.info(chatId)
         // `Info` und `Edit` zusammenführen (Empfänger und Autoren), Doppelte über den Schlüssel entfernen.
+        val i = app.repos.messenger.info(chatId)
         val edit = runCatching { app.repos.messenger.edit(chatId) }.getOrNull()
         fun parse(j: app.meineschule.expressive.core.J?) = j?.arr("recipients", "members", "participants", "users", "authors").orEmpty().map { x -> (x.raw as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.let(::parseRecord)?.let { Recipient(it.first, it.second, null, null) } ?: Recipient(x.str("key", "id", "userId").orEmpty(), x.str("text", "displayName", "name").orEmpty(), null, null) }.filter { it.key.isNotBlank() }
         val members = (parse(i) + parse(edit)).distinctBy { it.key.lowercase() }
         members.forEach { app.contacts.add(it.key, it.text) }; app.contacts.resolveNames()
-        i to members.map { it.copy(text = it.text.ifBlank { app.contacts.name(it.key).orEmpty() }) }
+        members.map { it.copy(text = it.text.ifBlank { app.contacts.name(it.key).orEmpty() }) }
     }
+    val groupRe = remember { Regex("^(?:P:)?(SC|SG):[^:]+:(.+)$", RegexOption.IGNORE_CASE) }
+    var expanded by remember { mutableStateOf<String?>(null) }
+    val facts = listOfNotNull(
+        chat?.takeIf { it.isOwner || !it.creatorName.isNullOrBlank() }?.let { Triple("Besitzer", if (it.isOwner) "Du" else it.creatorName.orEmpty(), if (it.isOwner) null else it.creatorId) },
+        chat?.created?.let { Triple("Erstellt", Dates.parse(it)?.let { d -> Dates.dayShort(d.toLocalDate()) + " " + Dates.time(d) } ?: it, null) },
+        chat?.let { Triple("Schreibrechte", if (it.authorsLimited) "Nur Chat-Ersteller / Autoren" else "Alle Teilnehmer", null) },
+        chat?.let { c -> listOfNotNull(if (c.pinned) "angeheftet" else null, if (c.silent) "stumm" else null).joinToString(", ").takeIf { it.isNotEmpty() }?.let { Triple("Status", it, null) } },
+    )
     ModalBottomSheet(onDismiss, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            Text(chat?.name ?: "Chat", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(8.dp))
-            chat?.categoryName?.let { SuggestionChip({}, { Text(it) }, Modifier.padding(horizontal = 8.dp)) }
-            fun kv(a: String, b: String?) { }
-            Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOfNotNull(
-                    chat?.takeIf { it.isOwner || !it.creatorName.isNullOrBlank() }?.let { "Besitzer" to if (it.isOwner) "Du" else it.creatorName }, chat?.created?.let { "Erstellt" to (Dates.parse(it)?.let { d -> Dates.dayShort(d.toLocalDate()) + " " + Dates.time(d) } ?: it) },
-                    chat?.let { "Schreibrechte" to if (it.authorsLimited) "Nur Chat-Ersteller / Autoren" else "Alle Teilnehmer" }, chat?.let { c -> listOfNotNull(if (c.pinned) "angeheftet" else null, if (c.silent) "stumm" else null).joinToString(", ").takeIf { it.isNotEmpty() }?.let { "Status" to it } },
-                ).forEach { (k, v) -> if (!v.isNullOrBlank()) {
-                    val go = k == "Besitzer" && chat?.isOwner != true && !chat?.creatorId.isNullOrBlank()
-                    Row(if (go) Modifier.clickable { onDismiss(); nav.navigate("person?u=${Urls.seg(chat!!.creatorId!!)}&n=${Urls.seg(v)}") } else Modifier) { Text(k, Modifier.width(120.dp), color = cs.onSurfaceVariant); Text(v, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = if (go) cs.primary else Color.Unspecified) } } }
+        // Eine einzige LazyColumn: kein verschachteltes Scrollen, jede Zeile bekommt ihre eigene Höhe.
+        LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
+            item { Text(chat?.name ?: "Chat", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(8.dp)) }
+            chat?.categoryName?.let { item { SuggestionChip({}, { Text(it) }, Modifier.padding(horizontal = 8.dp)) } }
+            items(facts) { (k, v, uid) ->
+                Row(Modifier.fillMaxWidth().then(if (uid != null) Modifier.clickable { onDismiss(); nav.navigate("person?u=${Urls.seg(uid)}&n=${Urls.seg(v)}") } else Modifier).padding(horizontal = 8.dp, vertical = 4.dp)) {
+                    Text(k, Modifier.width(120.dp), color = cs.onSurfaceVariant); Text(v, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = if (uid != null) cs.primary else Color.Unspecified) }
             }
-            var expanded by remember { mutableStateOf<String?>(null) }
-            StateHost(info, skeleton = { SkeletonList(3) }) { (_, members) -> Column {
-                SectionTitle("Teilnehmer (${members.size})")
-                if (members.isEmpty()) Text("Keine Teilnehmer geliefert.", Modifier.padding(8.dp), color = cs.onSurfaceVariant)
-                members.forEachIndexed { i, r ->
-                    val n = r.text.ifBlank { r.key }; val person = Regex("^(U|P):", RegexOption.IGNORE_CASE).containsMatchIn(r.key)
-                    GroupedItem(i, members.size, n, supporting = if (person) "Person" else "Gruppe / Rolle",
-                        leading = { PersonAvatar(n, if (r.key.startsWith("U:USER:", true)) app.repos.school.avatarUrl(r.key.substring(7)) else null, key = r.key) },
-                        onClick = { onDismiss(); nav.navigate("person?k=${Urls.seg(r.key)}&n=${Urls.seg(n)}") },
-                        trailing = Regex("^(?:P:)?(SC|SG):[^:]+:(.+)$", RegexOption.IGNORE_CASE).find(r.key)?.let { m -> { IconButton(onClick = { expanded = if (expanded == r.key) null else r.key }) { Icon(if (expanded == r.key) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, "Mitglieder") } } })
-                    Regex("^(?:P:)?(SC|SG):[^:]+:(.+)$", RegexOption.IGNORE_CASE).find(r.key)?.takeIf { expanded == r.key }?.let { m -> GroupMembers(m.groupValues[1].uppercase(), m.groupValues[2].substringBefore("="), onDismiss, nav) }
-                }
+            when (val st = info.state) {
+                UiState.Loading -> item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 24.dp, horizontal = 8.dp)) }
+                is UiState.Failed -> item { Column { Text(st.error.userText, Modifier.padding(8.dp), color = cs.error); TextButton({ info.reload() }) { Text("Erneut versuchen") } } }
+                is UiState.Ready -> {
+                    val members = st.data
+                    item { SectionTitle("Teilnehmer (${members.size})") }
+                    if (members.isEmpty()) item { Text("Keine Teilnehmer geliefert.", Modifier.padding(8.dp), color = cs.onSurfaceVariant) }
+                    itemsIndexed(members, key = { _, r -> r.key }) { i, r ->
+                        val n = r.text.ifBlank { r.key }; val person = Regex("^(U|P):", RegexOption.IGNORE_CASE).containsMatchIn(r.key); val g = groupRe.find(r.key)
+                        Column {
+                            GroupedItem(i, members.size, n, supporting = if (person) "Person" else "Gruppe / Rolle",
+                                leading = { PersonAvatar(n, if (r.key.startsWith("U:USER:", true)) app.repos.school.avatarUrl(r.key.substring(7)) else null, key = r.key) },
+                                trailing = if (g != null) { { IconButton({ expanded = if (expanded == r.key) null else r.key }) { Icon(if (expanded == r.key) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, "Mitglieder") } } } else null,
+                                onClick = { onDismiss(); nav.navigate("person?k=${Urls.seg(r.key)}&n=${Urls.seg(n)}") })
+                            if (g != null && expanded == r.key) GroupMembers(g.groupValues[1].uppercase(), g.groupValues[2].substringBefore("="), onDismiss, nav)
+                        }
+                    }
                 }
             }
         }
     }
 }
 
-/** Mitglieder einer Klasse/Gruppe als Teilnehmerliste (lädt erst beim Aufklappen). */
+/** Mitglieder einer Klasse/Gruppe (lädt erst beim Aufklappen). */
 @Composable private fun GroupMembers(scope: String, id: String, onDismiss: () -> Unit, nav: NavHostController) {
     val app = LocalApp.current; val cs = MaterialTheme.colorScheme
     val l = rememberLoader(scope, id) { app.repos.school.studentsOf(scope, id) }
-    when (val st = l.state) {
-        UiState.Loading -> SkeletonList(2)
-        is UiState.Failed -> Text("Mitglieder nicht lesbar", Modifier.padding(start = 16.dp, bottom = 8.dp), color = cs.onSurfaceVariant)
-        is UiState.Ready -> Column(Modifier.padding(start = 16.dp, bottom = 8.dp)) {
-            if (st.data.isEmpty()) Text("Keine Mitglieder geliefert.", color = cs.onSurfaceVariant)
-            st.data.forEachIndexed { i, s -> GroupedItem(i, st.data.size, s.name, supporting = s.cls, leading = { PersonAvatar(s.name, key = s.id) }, onClick = { onDismiss(); nav.navigate("person?k=${Urls.seg("P:STUDENT:" + s.id)}&n=${Urls.seg(s.name)}") }) }
+    Column(Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp)) {
+        when (val st = l.state) {
+            UiState.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(8.dp))
+            is UiState.Failed -> Text("Mitglieder nicht lesbar", Modifier.padding(8.dp), color = cs.onSurfaceVariant)
+            is UiState.Ready -> {
+                if (st.data.isEmpty()) Text("Keine Mitglieder geliefert.", Modifier.padding(8.dp), color = cs.onSurfaceVariant)
+                st.data.forEachIndexed { i, s -> GroupedItem(i, st.data.size, s.name, supporting = s.cls, leading = { PersonAvatar(s.name, key = s.id) }, onClick = { onDismiss(); nav.navigate("person?k=${Urls.seg("P:STUDENT:" + s.id)}&n=${Urls.seg(s.name)}") }) }
+            }
         }
     }
 }
