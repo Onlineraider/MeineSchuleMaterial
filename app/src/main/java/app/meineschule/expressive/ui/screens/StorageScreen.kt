@@ -56,7 +56,11 @@ fun StorageScreen(nav: NavHostController) {
     var quota by remember { mutableStateOf<List<QuotaField>?>(null) }; var quotaErr by remember { mutableStateOf<String?>(null) }
     var sent by remember { mutableStateOf<List<Sent>>(emptyList()) }; var done by remember { mutableStateOf(0) }; var total by remember { mutableStateOf(0) }; var scanning by remember { mutableStateOf(true) }
     var view by remember { mutableStateOf<Sent?>(null) }; var showRaw by remember { mutableStateOf(false) }; val debug by app.prefs.debug.collectAsState(); val lowData by app.prefs.lowData.collectAsState(); var scanGo by remember { mutableStateOf(!lowData) }
-    val snack = remember { SnackbarHostState() }
+    val snack = remember { SnackbarHostState() }; var delTarget by remember { mutableStateOf<Sent?>(null) }
+    delTarget?.let { t -> AlertDialog(onDismissRequest = { delTarget = null }, title = { Text("Anhang löschen?") },
+        text = { Text("„${t.m.attachmentName ?: "Anhang"}“ in ${t.chatName} wird gelöscht. Dabei wird die gesamte Nachricht entfernt, zu der der Anhang gehört – für alle im Chat.") },
+        confirmButton = { TextButton({ delTarget = null; scope.launch { try { app.repos.messenger.delete(t.chatId, listOf(t.m.id)); sent = sent.filterNot { it.chatId == t.chatId && it.m.id == t.m.id }; snack.showSnackbar("Gelöscht") } catch (e: Throwable) { snack.showSnackbar(e.asApi().userText) } } }) { Text("Löschen", color = cs.error) } },
+        dismissButton = { TextButton({ delTarget = null }) { Text("Abbrechen") } }) }
     LaunchedEffect(gen, scanGo) {
         try { quota = fields(app.api.get(app.api.scoped("Messenger/UserInfo"))) } catch (e: Throwable) { quotaErr = e.message ?: "Kontingent nicht lesbar" }
         if (!scanGo) return@LaunchedEffect
@@ -113,7 +117,13 @@ fun StorageScreen(nav: NavHostController) {
             itemsIndexed(sent, key = { _, s -> s.chatId + s.m.id }) { i, s ->
                 GroupedItem(i, sent.size, s.m.attachmentName ?: "Anhang", modifier = Modifier.animateItem(), supporting = listOfNotNull(s.chatName, Dates.parse(s.m.at)?.let { Dates.dayShort(it.toLocalDate()) }).joinToString(" · "),
                     leading = { if (s.m.attachmentIsImage) LazyImage(app.repos.messenger.downloadUrl(s.chatId, s.m.attachmentId!!), null, Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)), ContentScale.Crop, compact = true) else TileIcon(Icons.Rounded.AttachFile) },
-                    trailing = { IconButton({ scope.launch { try { snack.showSnackbar(Files.save(ctx, app.api.bytes(app.repos.messenger.downloadUrl(s.chatId, s.m.attachmentId!!)), s.m.attachmentName ?: "Anhang")) } catch (_: Throwable) { snack.showSnackbar("Speichern fehlgeschlagen") } } }) { Icon(Icons.Rounded.Download, "Speichern") } },
+                    trailing = { var menu by remember { mutableStateOf(false) }
+                        Box { IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "Mehr") }
+                            DropdownMenu(menu, { menu = false }) {
+                                DropdownMenuItem({ Text("Speichern") }, { menu = false; scope.launch { try { snack.showSnackbar(Files.save(ctx, app.api.bytes(app.repos.messenger.downloadUrl(s.chatId, s.m.attachmentId!!)), s.m.attachmentName ?: "Anhang")) } catch (_: Throwable) { snack.showSnackbar("Speichern fehlgeschlagen") } } }, leadingIcon = { Icon(Icons.Rounded.Download, null) })
+                                DropdownMenuItem({ Text("Im Chat anzeigen") }, { menu = false; nav.navigate("chat/${s.chatId}") }, leadingIcon = { Icon(Icons.Rounded.Forum, null) })
+                                DropdownMenuItem({ Text("Löschen", color = cs.error) }, { menu = false; delTarget = s }, enabled = s.m.canDelete, leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = cs.error) })
+                            } } },
                     onClick = { view = s })
             }
         }
