@@ -134,6 +134,8 @@ class Repos(private val api: ApiClient, private val portal: PortalClient, val e2
         suspend fun markUnread(id: String) { api.post(api.scoped("Messenger/Chat/${seg(id)}/MarkAsUnread"), buildJsonObject {}) }
         suspend fun chat(id: String): Chat = J(api.get(api.scoped("Messenger/Chat/${seg(id)}"))).toChat()
         suspend fun deleteChat(id: String) { api.delete(api.scoped("Messenger/Chat/${seg(id)}")) }
+        /** Teilnehmerliste kann in `Edit` vollständiger sein als in `Info` – beide werden zusammengeführt. */
+        suspend fun edit(id: String): J = J(api.get(api.scoped("Messenger/Chat/${seg(id)}/Edit")))
         suspend fun info(id: String): J = J(api.get(api.scoped("Messenger/Chat/${seg(id)}/Info")))
         suspend fun items(id: String, page: Int = 1, size: Int = 30): List<Message> = J.list(api.get(api.scoped("Messenger/Chat/${seg(id)}/Items?page=$page&pagesize=$size"))).map { decMsg(id, it.toMessage(meId)) }
         suspend fun before(id: String, msgId: String): List<Message> = J.list(api.get(api.scoped("Messenger/Chat/${seg(id)}/ItemsBefore/${seg(msgId)}"))).map { decMsg(id, it.toMessage(meId)) }
@@ -180,9 +182,9 @@ class Repos(private val api: ApiClient, private val portal: PortalClient, val e2
         /** Die Detail-Antwort enthält weder Ersteller noch Aufrufe – beides steht nur in der Liste (`Media/Index`). */
         suspend fun detail(id: String, lang: String?): MediaItem {
             val d = J(api.get(api.scoped("Media/Detail/${seg(id)}${q("lang" to lang)}"))).toMedia()
-            if (d.creator != null && d.views != null) return d
+            if (d.creator != null && d.views != null && d.creatorId != null) return d
             val l = runCatching { index().firstOrNull { it.id == id } }.getOrNull() ?: return d
-            return d.copy(creator = d.creator ?: l.creator, views = d.views ?: l.views)
+            return d.copy(creator = d.creator ?: l.creator, views = d.views ?: l.views, creatorId = d.creatorId ?: l.creatorId)
         }
         suspend fun confirm(id: String) { api.post(api.scoped("Media/Confirm/${seg(id)}"), buildJsonObject {}) }
         suspend fun toggleLike(id: String) { api.post(api.scoped("Media/ToggleLike/${seg(id)}"), buildJsonObject {}) }

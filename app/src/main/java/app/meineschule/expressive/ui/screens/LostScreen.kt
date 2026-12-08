@@ -74,7 +74,7 @@ fun LostScreen(onBack: () -> Unit) {
                 if (!z.isActive) AssistChip(onClick = {}, label = { Text("Inaktiv") })
             }
             @Composable fun field(k: String, v: String?) { if (!v.isNullOrBlank()) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainerHigh).padding(14.dp)) { Text(k, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant); Text(v, style = MaterialTheme.typography.bodyLarge) } }
-            field(if (z.found) "Fundort" else "Zuletzt gesehen / Ort", z.location); field("Beschreibung", z.text); field("Gemeldet von", z.creator)
+            field(if (z.found) "Fundort" else "Zuletzt gesehen / Ort", z.location); field("Beschreibung", z.text); if (z.creatorId.isNullOrBlank()) field("Gemeldet von", z.creator) else CreatorChip(z.creator, z.creatorId, "Gemeldet von ", onNavigate = onDismiss)
             if (z.canEdit) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 FilledTonalButton(onEdit, modifier = Modifier.weight(1f), shapes = ButtonDefaults.shapes()) { Icon(Icons.Rounded.Edit, null); Spacer(Modifier.width(8.dp)); Text("Bearbeiten") }
                 OutlinedButton(onDelete, modifier = Modifier.weight(1f), shapes = ButtonDefaults.shapes()) { Icon(Icons.Rounded.Delete, null); Spacer(Modifier.width(8.dp)); Text("Löschen") }

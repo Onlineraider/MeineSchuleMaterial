@@ -73,6 +73,7 @@ fun MainShell() {
         },
     ) {
         val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>(); val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>(); val fastEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>(); val slideSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+        androidx.compose.runtime.CompositionLocalProvider(app.meineschule.expressive.ui.components.LocalNavController provides nav) {
         NavHost(
             nav, startDestination = Dest.Home.route,
             enterTransition = { fadeIn(effects) + slideInHorizontally(slideSpec) { it / 12 } + scaleIn(spatial, .96f) },
@@ -111,6 +112,7 @@ fun MainShell() {
             composable("notifications") { NotificationsScreen(nav) }
             composable("links") { LinksScreen(onBack = { nav.popBackStack() }) }
             composable("settings") { SettingsScreen(onBack = { nav.popBackStack() }, nav = nav) }
+        }
         }
     }
 }
