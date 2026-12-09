@@ -32,7 +32,8 @@ class DayProgress(val segs: List<Seg>) {
         return DayState.Running(s, i, ((nowMin - s.from) / s.len).toFloat().coerceIn(0f, 1f), Math.ceil(s.to - nowMin).toInt().coerceAtLeast(1), segs.getOrNull(i + 1))
     }
 
-    fun serialize() = segs.joinToString(";") { s -> fun c(x: String?) = x.orEmpty().replace(Regex("[;|\\n]"), " "); "${s.kind.ordinal}|${s.from}|${s.to}|${c(s.room)}|${c(s.teacher)}|${c(s.note)}|${c(s.label)}" }
+    private fun clean(x: String?) = x.orEmpty().replace(Regex("[;|\\n]"), " ")
+    fun serialize() = segs.joinToString(";") { s -> "${s.kind.ordinal}|${s.from}|${s.to}|${clean(s.room)}|${clean(s.teacher)}|${clean(s.note)}|${clean(s.label)}" }
 
     companion object {
         fun parse(s: String?): DayProgress? = runCatching {
