@@ -2,7 +2,11 @@ package app.meineschule.expressive.data
 
 enum class SegKind { Lesson, Cancelled, Free, Break }
 /** Abschnitt des Tages in Minuten seit Mitternacht. */
-data class Seg(val kind: SegKind, val label: String, val from: Int, val to: Int) { val len get() = to - from }
+data class Seg(val kind: SegKind, val label: String, val from: Int, val to: Int, val room: String? = null, val teacher: String? = null, val note: String? = null) {
+    val len get() = to - from
+    /** „Raum 204“-artige Kurzinfo für Anzeigen. */
+    val roomText get() = room?.let { "Raum $it" }
+}
 
 sealed interface DayState {
     data class Before(val minutesToStart: Int, val first: Seg) : DayState
@@ -28,11 +32,11 @@ class DayProgress(val segs: List<Seg>) {
         return DayState.Running(s, i, ((nowMin - s.from) / s.len).toFloat().coerceIn(0f, 1f), Math.ceil(s.to - nowMin).toInt().coerceAtLeast(1), segs.getOrNull(i + 1))
     }
 
-    fun serialize() = segs.joinToString(";") { "${it.kind.ordinal}|${it.from}|${it.to}|${it.label.replace(Regex("[;|\\n]"), " ")}" }
+    fun serialize() = segs.joinToString(";") { s -> fun c(x: String?) = x.orEmpty().replace(Regex("[;|\\n]"), " "); "${s.kind.ordinal}|${s.from}|${s.to}|${c(s.room)}|${c(s.teacher)}|${c(s.note)}|${c(s.label)}" }
 
     companion object {
         fun parse(s: String?): DayProgress? = runCatching {
-            s?.split(';')?.filter { it.isNotBlank() }?.map { p -> val f = p.split('|', limit = 4); Seg(SegKind.entries[f[0].toInt()], f[3], f[1].toInt(), f[2].toInt()) }?.takeIf { it.isNotEmpty() }?.let { DayProgress(it) }
+            s?.split(';')?.filter { it.isNotBlank() }?.map { p -> val f = p.split('|', limit = 7); Seg(SegKind.entries[f[0].toInt()], f[6], f[1].toInt(), f[2].toInt(), f[3].ifEmpty { null }, f[4].ifEmpty { null }, f[5].ifEmpty { null }) }?.takeIf { it.isNotEmpty() }?.let { DayProgress(it) }
         }.getOrNull()
 
         fun build(day: ScheduleDay?, times: List<TimeRange>): DayProgress? {
@@ -41,7 +45,15 @@ class DayProgress(val segs: List<Seg>) {
                 if (t.second <= t.first) return@mapNotNull null
                 val live = s.entries.filter { !it.cancelled }
                 when {
-                    live.isNotEmpty() -> Seg(SegKind.Lesson, live.joinToString(" / ") { it.subject }.take(40), t.first, t.second)
+                    live.isNotEmpty() -> {
+                        val e0 = live.first(); fun ex(l: LessonEntry, k: String) = l.extra.firstOrNull { it.first == k }?.second
+                        fun diff(k: String) = e0.diffs.firstOrNull { it.first.contains(k, true) }
+                        val tDiff = diff("lehr") ?: diff("teach"); val rDiff = diff("raum") ?: diff("room")
+                        val notes = listOfNotNull(tDiff?.let { "Vertretung: ${it.third.ifBlank { it.second }}" + if (it.second.isNotBlank() && it.third.isNotBlank()) " (statt ${it.second})" else "" },
+                            rDiff?.let { "Raumwechsel: ${it.third.ifBlank { it.second }}" + if (it.second.isNotBlank() && it.third.isNotBlank()) " (statt ${it.second})" else "" }, if (tDiff == null && rDiff == null && e0.changed) (e0.reason ?: "Änderung") else null)
+                        Seg(SegKind.Lesson, live.joinToString(" / ") { it.subject }.take(40), t.first, t.second, room = live.mapNotNull { ex(it, "Raum") }.distinct().joinToString("/").ifEmpty { null },
+                            teacher = live.mapNotNull { ex(it, "Lehrer") }.distinct().joinToString(", ").ifEmpty { null }, note = notes.joinToString(" · ").ifEmpty { null })
+                    }
                     s.entries.isNotEmpty() -> Seg(SegKind.Cancelled, s.entries.first().subject, t.first, t.second)
                     else -> Seg(SegKind.Free, "Freistunde", t.first, t.second)
                 }

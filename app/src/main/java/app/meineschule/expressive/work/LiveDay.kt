@@ -74,12 +74,18 @@ object LiveDay {
 
     private fun post(ctx: Context, dp: DayProgress, st: DayState, now: Double) {
         if (Build.VERSION.SDK_INT >= 26) nm(ctx).createNotificationChannel(NotificationChannel(CH, "Schultag (Live)", NotificationManager.IMPORTANCE_LOW))
+        fun roomOf(x: Seg?) = x?.room?.let { "R $it" }
         val (title, text, chip) = when (st) {
-            is DayState.Before -> Triple("Schulbeginn in ${st.minutesToStart} Min.", "Erste Stunde: ${st.first.label} um ${hm(st.first.from)}", "${st.minutesToStart} Min")
+            is DayState.Before -> Triple("Schulbeginn in ${st.minutesToStart} Min.", "${st.first.label}${roomOf(st.first)?.let { ", $it" } ?: ""} um ${hm(st.first.from)}", "${st.minutesToStart} Min")
             is DayState.Running -> {
                 val s = st.seg; val nx = st.next
-                Triple(when (s.kind) { SegKind.Break -> "Pause"; SegKind.Cancelled -> "Entfall: ${s.label}"; else -> s.label } + " · noch ${st.left} Min.",
-                    "bis ${hm(s.to)}" + (nx?.let { " · danach ${if (it.kind == SegKind.Break) "Pause" else it.label}" } ?: " · letzte Stunde"), "${st.left} Min")
+                val title = when (s.kind) { SegKind.Break -> "Pause"; SegKind.Cancelled -> "Entfall: ${s.label}"; else -> listOfNotNull(s.label, roomOf(s)).joinToString(" · ") } + " · noch ${st.left} Min."
+                // Zeile 2: Vertretung/Raumwechsel hat Vorrang, sonst Lehrkraft; dann die nächste Stunde mit Raum
+                val now = if (s.kind == SegKind.Lesson) (s.note ?: s.teacher) else null
+                val after = nx?.let { n -> val target = if (n.kind == SegKind.Break) st.next.let { _ -> dp.segs.getOrNull(st.index + 2) } else n
+                    if (n.kind == SegKind.Break && s.kind != SegKind.Break) "danach Pause (${n.len} Min.)" + (target?.let { t -> ", dann ${t.label}${roomOf(t)?.let { r -> " $r" } ?: ""}" } ?: "")
+                    else "danach ${n.label}${roomOf(n)?.let { r -> ", $r" } ?: ""}" + (n.note?.let { " – $it" } ?: "") } ?: "letzte Stunde"
+                Triple(title, listOfNotNull("bis ${hm(s.to)}", now, after).joinToString(" · "), "${st.left} Min")
             }
             else -> return
         }
@@ -95,7 +101,6 @@ object LiveDay {
     private fun modern(ctx: Context, dp: DayProgress, title: String, text: String, chip: String, progress: Int, open: PendingIntent): Notification {
         val style = Notification.ProgressStyle().setStyledByProgress(true)
             .setProgressSegments(dp.segs.map { Notification.ProgressStyle.Segment(it.len).setColor(color(it.kind)) })
-            .setProgressPoints(dp.segs.drop(1).filter { it.kind != SegKind.Break }.map { Notification.ProgressStyle.Point(it.from - dp.start).setColor(0xFFFFFFFF.toInt()) })
             .setProgress(progress)
         return Notification.Builder(ctx, CH).setSmallIcon(android.R.drawable.ic_menu_agenda).setContentTitle(title).setContentText(text).setStyle(style)
             .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open).setCategory(Notification.CATEGORY_PROGRESS)

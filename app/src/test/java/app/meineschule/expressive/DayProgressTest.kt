@@ -24,4 +24,10 @@ class DayProgressTest {
     }
     @Test fun roundTrip() { assertEquals(dp.segs, DayProgress.parse(dp.serialize())!!.segs) }
     @Test fun noTimesNoPlan() { assertNull(DayProgress.build(day, emptyList())) }
+    @Test fun roomAndSubstitution() {
+        val ent = LessonEntry("Ma", false, true, listOf("Lehrer" to "Müller", "Raum" to "204"), "Vertretung", listOf(Triple("Lehrer", "Schmidt", "Müller")))
+        val d = DayProgress.build(ScheduleDay(java.time.LocalDate.of(2026, 12, 8), listOf(Slot(0, listOf(ent)))), times)!!
+        val s0 = d.segs.first(); assertEquals("204", s0.room); assertEquals("Müller", s0.teacher); assertEquals("Vertretung: Müller (statt Schmidt)", s0.note)
+        assertEquals(s0, DayProgress.parse(d.serialize())!!.segs.first())
+    }
 }

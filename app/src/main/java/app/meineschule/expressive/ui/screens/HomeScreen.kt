@@ -171,7 +171,9 @@ private fun dur(m: Int) = if (m >= 60) "${m / 60} Std." + (if (m % 60 > 0) " ${m
             val s = st.seg
             Text(when (s.kind) { SegKind.Lesson -> s.label; SegKind.Cancelled -> "Entfall: ${s.label}"; else -> s.label }, style = MaterialTheme.typography.displaySmall, color = on, maxLines = 2)
             Text("noch ${dur(st.left)} · bis ${hm(s.to)}", style = MaterialTheme.typography.titleMedium, color = on)
-            st.next?.let { n -> Text("Danach: " + (if (n.kind == SegKind.Break) "Pause (${dur(n.len)})" else n.label), style = MaterialTheme.typography.bodyMedium, color = on.copy(alpha = .8f)) }
+            if (s.kind == SegKind.Lesson) listOfNotNull(s.roomText, s.teacher).joinToString(" · ").takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = on) }
+            if (s.kind == SegKind.Lesson) s.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = cs.error) }
+            st.next?.let { n -> Text("Danach: " + (if (n.kind == SegKind.Break) "Pause (${dur(n.len)})" else listOfNotNull(n.label, n.roomText).joinToString(" · ")) + (n.note?.let { " – $it" } ?: ""), style = MaterialTheme.typography.bodyMedium, color = on.copy(alpha = .8f)) }
                 ?: Text("Letzte Stunde für heute", style = MaterialTheme.typography.bodyMedium, color = on.copy(alpha = .8f))
         }
         DayState.Finished -> {
