@@ -172,12 +172,11 @@ private class SelAnim(val bg: androidx.compose.ui.graphics.Color, val fg: androi
 /** Eigene Composable je Zelle: die Auswahl-Animation lässt nur diese Zelle neu zusammensetzen, nicht den ganzen Kalender. */
 @Composable private fun WeekCell(dow: String, day: Int, n: Int, span: Int, sel: Boolean, isToday: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val a = selAnim(sel, if (isToday) cs.primaryContainer else androidx.compose.ui.graphics.Color.Transparent, cs.onSurface)
+    val a = selAnim(sel, if (isToday) cs.primaryContainer else if (span != 0) cs.tertiaryContainer.copy(alpha = .65f) else androidx.compose.ui.graphics.Color.Transparent, cs.onSurface)
     Column(modifier.graphicsLayer { scaleX = a.scale; scaleY = a.scale }.clip(RoundedCornerShape(a.corner.toInt().coerceIn(0, 50))).background(a.bg).clickable(onClick = onClick).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(dow, style = MaterialTheme.typography.labelMedium, color = if (sel) a.fg else cs.onSurfaceVariant)
         Text("$day", style = MaterialTheme.typography.titleMedium, color = a.fg)
         Text(if (n > 0) "$n" else "·", style = MaterialTheme.typography.labelSmall, color = if (sel) a.fg else if (n > 0) cs.tertiary else cs.outline)
-        Box(Modifier.padding(top = 3.dp).fillMaxWidth().height(4.dp).then(if (span != 0) Modifier.clip(RoundedCornerShape(2.dp)).background(if (sel) a.fg else cs.tertiary) else Modifier))
     }
 }
 
@@ -190,24 +189,24 @@ private class SelAnim(val bg: androidx.compose.ui.graphics.Color, val fg: androi
             val n = r * 7 + c - lead + 1
             if (n < 1 || n > month.lengthOfMonth()) Box(Modifier.weight(1f).aspectRatio(1f)) else {
                 val d = month.atDay(n)
-                DayCell(n, d == selected, d == today, idx.has(d), idx.span(d), Modifier.weight(1f)) { onPick(d) }
+                DayCell(n, d == selected, d == today, idx.has(d), idx.span(d), c, Modifier.weight(1f)) { onPick(d) }
             }
         } } }
     }
 }
 
-@Composable private fun DayCell(n: Int, sel: Boolean, isToday: Boolean, has: Boolean, span: Int, modifier: Modifier, onClick: () -> Unit) {
+@Composable private fun DayCell(n: Int, sel: Boolean, isToday: Boolean, has: Boolean, span: Int, col: Int, modifier: Modifier, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val a = selAnim(sel, if (isToday) cs.primaryContainer else androidx.compose.ui.graphics.Color.Transparent, cs.onSurface)
     Box(modifier.aspectRatio(1f)) {
+        // Mehrtägiger Termin: weiches Band hinter den Tageszahlen (Wochenanfang/-ende und erster/letzter Tag sind abgerundet)
+        if (span != 0) { val roundL = span and 1 == 0 || col == 0; val roundR = span and 2 == 0 || col == 6; val r = 20.dp
+            Box(Modifier.align(Alignment.Center).fillMaxWidth().padding(start = if (span and 1 == 0) 4.dp else 0.dp, end = if (span and 2 == 0) 4.dp else 0.dp).height(34.dp)
+                .clip(RoundedCornerShape(topStart = if (roundL) r else 0.dp, bottomStart = if (roundL) r else 0.dp, topEnd = if (roundR) r else 0.dp, bottomEnd = if (roundR) r else 0.dp)).background(cs.tertiaryContainer.copy(alpha = .65f))) }
         Box(Modifier.matchParentSize().padding(2.dp).graphicsLayer { scaleX = a.scale; scaleY = a.scale }.clip(RoundedCornerShape(a.corner.toInt().coerceIn(0, 50))).background(a.bg).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
             Text("$n", color = a.fg, style = MaterialTheme.typography.bodyMedium)
             if (has && span == 0) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).size(5.dp).clip(CircleShape).background(if (sel) a.fg else cs.tertiary))
         }
-        // Mehrtägiger Termin: durchgehender Balken über die Tage (Zellen grenzen aneinander), abgerundete Enden am ersten/letzten Tag
-        if (span != 0) { val left = span and 1 != 0; val right = span and 2 != 0
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = if (left) 0.dp else 6.dp, end = if (right) 0.dp else 6.dp, bottom = 3.dp).height(5.dp)
-                .clip(RoundedCornerShape(topStart = if (left) 0.dp else 3.dp, bottomStart = if (left) 0.dp else 3.dp, topEnd = if (right) 0.dp else 3.dp, bottomEnd = if (right) 0.dp else 3.dp)).background(cs.tertiary)) }
     }
 }
 

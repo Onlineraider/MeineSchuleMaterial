@@ -109,6 +109,8 @@ class Prefs(ctx: Context) {
     var lastUpdateCheck: Long get() = sp.getLong("updCheck", 0L); set(v) { sp.edit().putLong("updCheck", v).apply() }
     var notifiedUpdate: String? get() = sp.getString("updNotified", null); set(v) { sp.edit().putString("updNotified", v).apply() }
     var autoUpdateTried: String? get() = sp.getString("updTried", null); set(v) { sp.edit().putString("updTried", v).apply() }
+    val calTarget = MutableStateFlow(sp.getLong("calTarget", 0L))
+    fun setCalTarget(v: Long) { calTarget.value = v; sp.edit().putLong("calTarget", v).apply() }
     val calSync = MutableStateFlow(sp.getBoolean("calSync", false))
     fun setCalSync(v: Boolean) { calSync.value = v; sp.edit().putBoolean("calSync", v).apply() }
     var calSyncInfo: String? get() = sp.getString("calSyncInfo", null); set(v) { sp.edit().putString("calSyncInfo", v).apply() }

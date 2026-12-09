@@ -331,6 +331,15 @@ fun SettingsScreen(onBack: () -> Unit, nav: androidx.navigation.NavHostControlle
             if (v) { if (CalendarSync.has(ctx)) { app.prefs.setCalSync(true); CalendarSyncWorker.schedule(ctx, true); run() } else perm.launch(CalendarSync.permissions) }
             else { app.prefs.setCalSync(false); CalendarSyncWorker.schedule(ctx, false) } }
         if (on) SettingsCard {
+            val tg = remember(on) { CalendarSync.targets(ctx) }; val cur by app.prefs.calTarget.collectAsState(); var open by remember { mutableStateOf(false) }
+            val label = tg.firstOrNull { it.id == cur }?.let { it.name + " (" + it.account + ")" } ?: "Eigener Kalender „MeineSchule“"
+            ExposedDropdownMenuBox(open, { open = it }) {
+                OutlinedTextField(label, {}, readOnly = true, label = { Text("Ziel-Kalender") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) }, modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth())
+                ExposedDropdownMenu(open, { open = false }) {
+                    (listOf<Pair<Long, String>>(0L to "Eigener Kalender „MeineSchule“") + tg.map { it.id to it.name + " (" + it.account + ")" }).forEach { (id, nm) ->
+                        DropdownMenuItem({ Text(nm) }, { open = false; if (id != cur) { CalendarSync.remove(ctx, cur); app.prefs.setCalTarget(id); run() } }) } }
+            }
+            Text("Google Kalender zeigt den eigenen lokalen Kalender auf manchen Geräten nicht an. Dann wähle hier dein Google-Konto als Ziel: Die Termine landen direkt dort und werden mit deinem Konto synchronisiert – nur in diese Richtung, Änderungen an eigenen Terminen dort werden beim nächsten Abgleich überschrieben.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             val (at, n) = info?.split('|')?.let { it.getOrNull(0)?.toLongOrNull() to it.getOrNull(1) } ?: (null to null)
             Text(if (at != null) "Zuletzt: " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(at)) + " · $n Termine" else "Noch nicht synchronisiert.", style = MaterialTheme.typography.bodyMedium)
             msg?.let { Text(it, color = cs.error, style = MaterialTheme.typography.bodySmall) }
