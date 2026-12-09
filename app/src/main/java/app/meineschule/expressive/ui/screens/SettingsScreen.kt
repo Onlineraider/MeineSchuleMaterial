@@ -334,7 +334,7 @@ fun SettingsScreen(onBack: () -> Unit, nav: androidx.navigation.NavHostControlle
             val tg = remember(on) { CalendarSync.targets(ctx) }; val cur by app.prefs.calTarget.collectAsState(); var open by remember { mutableStateOf(false) }
             val label = tg.firstOrNull { it.id == cur }?.let { it.name + " (" + it.account + ")" } ?: "Eigener Kalender „MeineSchule“"
             ExposedDropdownMenuBox(open, { open = it }) {
-                OutlinedTextField(label, {}, readOnly = true, label = { Text("Ziel-Kalender") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) }, modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth())
+                OutlinedTextField(label, {}, readOnly = true, label = { Text("Ziel-Kalender") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) }, modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth())
                 ExposedDropdownMenu(open, { open = false }) {
                     (listOf<Pair<Long, String>>(0L to "Eigener Kalender „MeineSchule“") + tg.map { it.id to it.name + " (" + it.account + ")" }).forEach { (id, nm) ->
                         DropdownMenuItem({ Text(nm) }, { open = false; if (id != cur) { CalendarSync.remove(ctx, cur); app.prefs.setCalTarget(id); run() } }) } }
